@@ -1,0 +1,133 @@
+jest.mock('../files/files.service', () => ({ FilesService: class {} }));
+jest.mock('../recommendations/recommendations-queue.service', () => ({ RecommendationsQueueService: class {} }));
+
+import { BadRequestException } from '@nestjs/common';
+import { IdentityKind, LeadStage, MessageDirection } from '@prisma/client';
+import { AgentToolsService } from './agent-tools.service';
+import { BLOCK_START } from './client-profile';
+
+const claims = { sub: 'conversation' as const, lid: 'lead-1', cid: 'conv-1', iat: 0, exp: 0 };
+
+const makeWorld = (over: { clientId?: string | null; message?: Record<string, unknown> | null } = {}) => {
+  const state = {
+    lead: {
+      id: 'lead-1',
+      identityId: 'id-1',
+      clientId: over.clientId ?? null,
+      firstName: null as string | null,
+      lastName: null as string | null,
+      email: null as string | null,
+      profile: null as unknown,
+      profileHash: null as string | null,
+      contactPreferences: null as unknown,
+      stage: LeadStage.NUEVO,
+      assignedUserId: 'user-1',
+      identity: { kind: IdentityKind.PHONE, externalId: '+593987654321' },
+      client: over.clientId
+        ? { id: over.clientId, firstName: 'Juan', lastName: '', email: null, notes: 'Nota del asesor.', interestDescription: 'Texto manual.', contactPreferences: null }
+        : null,
+      property: null,
+    },
+    createdClient: null as Record<string, unknown> | null,
+    clientUpdate: null as Record<string, unknown> | null,
+    leadUpdates: [] as Record<string, unknown>[],
+  };
+  const message =
+    over.message === undefined
+      ? { content: 'busco terreno en Paute; entre semana en la tarde no me llamen', direction: MessageDirection.IN, conversation: { leadId: 'lead-1' } }
+      : over.message;
+  const prisma = {
+    message: { findUnique: jest.fn(async () => message) },
+    lead: {
+      findUnique: jest.fn(async () => state.lead),
+      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.leadUpdates.push(data);
+        if (data.profileHash) {
+          state.lead.profile = data.profile;
+          state.lead.profileHash = data.profileHash as string;
+        }
+        return state.lead;
+      }),
+    },
+    client: {
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.createdClient = data;
+        return { id: 'client-new' };
+      }),
+      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        state.clientUpdate = data;
+        return {};
+      }),
+    },
+    contactIdentity: { update: jest.fn(async () => ({})) },
+  };
+  const recommendations = { enqueueClient: jest.fn(async () => undefined) };
+  const core = { addEvent: jest.fn(async () => ({})), notifyOwnerOrAdmins: jest.fn() };
+  const service = new AgentToolsService(prisma as never, {} as never, recommendations as never, core as never);
+  return { service, state, prisma, recommendations };
+};
+
+describe('AgentToolsService.saveLeadData', () => {
+  it('rechaza datos sin un mensaje real del cliente como evidencia', async () => {
+    const { service } = makeWorld({ message: null });
+    await expect(
+      service.saveLeadData(claims, { evidenceMessageId: 'x', interestFacts: [{ field: 'tipo', value: 'Terreno' }] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rechaza evidencia de otro lead', async () => {
+    const { service } = makeWorld({
+      message: { content: 'hola', direction: MessageDirection.IN, conversation: { leadId: 'otro' } },
+    });
+    await expect(service.saveLeadData(claims, { evidenceMessageId: 'x', firstName: 'Ana' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('crea el Client con nombre + teléfono, con intereses en su bloque y restricción en notas', async () => {
+    const { service, state, recommendations } = makeWorld();
+    const res = await service.saveLeadData(claims, {
+      evidenceMessageId: 'm1',
+      firstName: 'Juan',
+      interestFacts: [
+        { field: 'tipo', value: 'Terreno' },
+        { field: 'zonas', value: ['Paute'] },
+      ],
+      contactRestriction: {
+        text: 'no llamar en la tarde entre semana',
+        preferences: { no_contact_windows: [{ days: [1, 2, 3, 4, 5], from: '12:00', to: '19:00' }] },
+      },
+    });
+    expect(res).toMatchObject({ ok: true });
+    expect(state.createdClient).toMatchObject({ firstName: 'Juan', phone: '+593987654321' });
+    expect(String(state.createdClient?.interestDescription)).toContain(BLOCK_START);
+    expect(String(state.createdClient?.notes)).toMatch(/\[Asistente .*\] Restricción de contacto: no llamar en la tarde entre semana/);
+    expect(recommendations.enqueueClient).toHaveBeenCalledWith('client-new');
+    expect(state.leadUpdates.at(-1)).toMatchObject({ stage: LeadStage.INTERESADO });
+  });
+
+  it('con Client existente: conserva el texto manual y agrega a las notas', async () => {
+    const { service, state } = makeWorld({ clientId: 'client-1' });
+    await service.saveLeadData(claims, {
+      evidenceMessageId: 'm1',
+      interestFacts: [{ field: 'zonas', value: 'Paute' }],
+      contactRestriction: { text: 'solo fines de semana' },
+    });
+    expect(String(state.clientUpdate?.interestDescription)).toMatch(/^Texto manual\./);
+    expect(String(state.clientUpdate?.notes)).toMatch(/^Nota del asesor\.\n\[Asistente/);
+  });
+
+  it('el mismo dato dos veces no vuelve a disparar el recomendador', async () => {
+    const { service, recommendations } = makeWorld({ clientId: 'client-1' });
+    await service.saveLeadData(claims, { evidenceMessageId: 'm1', interestFacts: [{ field: 'zonas', value: 'Paute' }] });
+    await service.saveLeadData(claims, { evidenceMessageId: 'm1', interestFacts: [{ field: 'zonas', value: 'Paute' }] });
+    expect(recommendations.enqueueClient).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza correos inválidos sin guardar', async () => {
+    const { service, prisma } = makeWorld();
+    const res = await service.saveLeadData(claims, { evidenceMessageId: 'm1', email: 'juan@' });
+    expect(res).toMatchObject({ ok: false, error: 'correo_invalido' });
+    expect(prisma.lead.update).not.toHaveBeenCalled();
+  });
+});
