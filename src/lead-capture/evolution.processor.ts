@@ -35,9 +35,10 @@ export const FROM_ME_DELAY_MS = 4000;
 
 /**
  * Mensajes de las 2 instancias de Evolution (líneas ADMIN y ASESOR).
- * - Línea ADMIN + remitente ADMIN verificado → Polo (no se guarda: es uso interno).
- * - Cualquier cliente, en cualquiera de las dos → flujo de cliente: se guarda, se crea el lead,
- *   se refleja en Chatwoot y (fase 3) responde el agente por la misma línea.
+ * - Línea ADMIN: SOLO Polo. Remitente ADMIN verificado → Polo (no se guarda: es uso interno);
+ *   cualquier otro remitente se ignora (los clientes no se atienden por este número).
+ * - Línea ASESOR: flujo de cliente: se guarda, se crea el lead, se refleja en Chatwoot y responde
+ *   el agente por la misma línea.
  */
 @Injectable()
 export class EvolutionProcessor implements OnModuleInit {
@@ -70,10 +71,11 @@ export class EvolutionProcessor implements OnModuleInit {
     const phone = this.resolvePhone(data);
     if (!phone) return { route: 'ignored', reason: 'sin_telefono' };
 
-    const counterpartIsAdmin = await this.guard.isActiveAdmin(phone);
-    if (line.code === WhatsappLineCode.ADMIN && counterpartIsAdmin) {
-      // Mensajes de un ADMIN a Polo → Polo. Respuestas de Polo (fromMe) a un ADMIN → nada.
-      return data.fromMe ? { route: 'ignored', reason: 'respuesta_polo' } : { route: 'polo' };
+    // La línea ADMIN es SOLO para Polo: un ADMIN que escribe → Polo; todo lo demás
+    // (respuestas de Polo, clientes u otros números) se ignora y no se atiende por aquí.
+    if (line.code === WhatsappLineCode.ADMIN) {
+      if (!data.fromMe && (await this.guard.isActiveAdmin(phone))) return { route: 'polo' };
+      return { route: 'ignored', reason: data.fromMe ? 'respuesta_polo' : 'linea_solo_admin' };
     }
     if (!data.fromMe && (await this.guard.isBlacklisted(phone))) {
       return { route: 'ignored', reason: 'lista_negra' };
