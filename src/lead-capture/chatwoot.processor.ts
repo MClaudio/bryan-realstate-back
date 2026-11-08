@@ -1,0 +1,330 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  ConversationStatus,
+  IdentityKind,
+  IntegrationEvent,
+  IntegrationSource,
+  Lead,
+  LeadChannel,
+  LeadStage,
+  MessageDirection,
+  MessageSender,
+  Prisma,
+  WhatsappLine,
+  WhatsappLineCode,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { N8nClientService } from '../integrations/n8n/n8n-client.service';
+import { InboundQueueService } from '../internal/inbound-queue.service';
+import { CaptureCoreService } from './capture-core.service';
+import { ClientFlowService } from './client-flow.service';
+import { ContactGuardService } from './contact-guard.service';
+import { KeywordMatcherService } from './keyword-matcher.service';
+import { WhatsappLinesService } from './whatsapp-lines.service';
+import type { ChatwootEventData } from './dto/chatwoot.dto';
+import { toE164 } from './utils/phone';
+import { findRefCode } from './utils/ref-code';
+
+const STATUS: Record<string, ConversationStatus> = {
+  open: ConversationStatus.OPEN,
+  pending: ConversationStatus.PENDING,
+  resolved: ConversationStatus.RESOLVED,
+  snoozed: ConversationStatus.SNOOZED,
+};
+
+const HUMAN_LABEL = 'humano';
+
+/**
+ * Eventos de Chatwoot (BRE-30, ya releídos en la API de Chatwoot por n8n).
+ * - Bandejas de Meta (WhatsApp Cloud, Messenger, Instagram): conversación, mensajes, lead y bot.
+ *   El bot solo responde con la conversación en "pending" y sin la etiqueta "humano".
+ * - Bandejas espejo de Evolution (líneas ADMIN/ASESOR): si el asesor responde desde Chatwoot,
+ *   se envía por Evolution (BRE-36 "send"). Lo publicado por el propio espejo se ignora (anti-bucle).
+ */
+@Injectable()
+export class ChatwootProcessor implements OnModuleInit {
+  private readonly logger = new Logger(ChatwootProcessor.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queue: InboundQueueService,
+    private readonly lines: WhatsappLinesService,
+    private readonly guard: ContactGuardService,
+    private readonly core: CaptureCoreService,
+    private readonly matcher: KeywordMatcherService,
+    private readonly clientFlow: ClientFlowService,
+    private readonly n8n: N8nClientService,
+  ) {}
+
+  onModuleInit(): void {
+    this.queue.register(IntegrationSource.CHATWOOT, (event) => this.handle(event));
+  }
+
+  async handle(event: IntegrationEvent): Promise<void | 'IGNORED'> {
+    const data = event.payload as unknown as ChatwootEventData;
+    if (!data?.conversation?.id || !data.conversation.inboxId) return 'IGNORED';
+    const line = await this.lines.byChatwootInbox(data.conversation.inboxId);
+
+    // Bandeja espejo de una línea de Evolution
+    if (line && line.provider === 'EVOLUTION') return this.handleMirrorInbox(line, data);
+
+    const channel = this.channelOf(data.conversation.channelType, line);
+    if (!channel) return 'IGNORED';
+
+    if (data.event === 'message_created') return this.handleMessage(channel, line, data);
+    return this.handleConversationChange(data);
+  }
+
+  private channelOf(channelType: string | undefined, line: WhatsappLine | null): LeadChannel | null {
+    if (line?.code === WhatsappLineCode.EMPRESA) return LeadChannel.WHATSAPP_CLOUD;
+    switch (channelType) {
+      case 'Channel::Whatsapp':
+        return LeadChannel.WHATSAPP_CLOUD;
+      case 'Channel::FacebookPage':
+        return LeadChannel.MESSENGER;
+      case 'Channel::Instagram':
+        return LeadChannel.INSTAGRAM;
+      default:
+        return null;
+    }
+  }
+
+  private identityFor(channel: LeadChannel, data: ChatwootEventData): { kind: IdentityKind; externalId: string } | null {
+    const c = data.contact;
+    if (!c) return null;
+    if (channel === LeadChannel.WHATSAPP_CLOUD) {
+      const phone = toE164(c.phone) ?? toE164(c.sourceId ? `+${c.sourceId}` : null);
+      return phone ? { kind: IdentityKind.PHONE, externalId: phone } : null;
+    }
+    const id = c.sourceId || c.identifier;
+    if (!id) return null;
+    return {
+      kind: channel === LeadChannel.INSTAGRAM ? IdentityKind.INSTAGRAM_IGSID : IdentityKind.MESSENGER_PSID,
+      externalId: String(id),
+    };
+  }
+
+  private async handleMessage(
+    channel: LeadChannel,
+    line: WhatsappLine | null,
+    data: ChatwootEventData,
+  ): Promise<void | 'IGNORED'> {
+    const msg = data.message;
+    if (!msg || msg.private || msg.messageType === 'activity') return 'IGNORED';
+    const identityRef = this.identityFor(channel, data);
+    if (!identityRef) return 'IGNORED';
+
+    const incoming = msg.messageType === 'incoming';
+    if (incoming && identityRef.kind === IdentityKind.PHONE && (await this.guard.isBlacklisted(identityRef.externalId))) {
+      return 'IGNORED';
+    }
+
+    const identity = await this.core.upsertIdentity({
+      ...identityRef,
+      displayName: incoming ? data.contact?.name ?? null : null,
+    });
+    if (data.contact?.id && identity.chatwootContactId !== data.contact.id) {
+      await this.prisma.contactIdentity.update({ where: { id: identity.id }, data: { chatwootContactId: data.contact.id } });
+    }
+
+    let conversation = await this.core.upsertConversation({
+      channel,
+      externalThreadId: `cw:${data.conversation.id}`,
+      lineCode: line?.code ?? null,
+      chatwootConversationId: data.conversation.id,
+      chatwootInboxId: data.conversation.inboxId,
+    });
+
+    const sentAt = this.toDate(msg.createdAt);
+    const senderType = incoming
+      ? MessageSender.CONTACT
+      : msg.senderType === 'agent_bot'
+        ? MessageSender.BOT
+        : MessageSender.AGENT;
+    const content = (msg.content ?? '').trim() || msg.transcription?.trim() || this.attachmentLabel(msg) || null;
+    const { created } = await this.core.addMessage({
+      conversationId: conversation.id,
+      externalId: `cw:${msg.id}`,
+      direction: incoming ? MessageDirection.IN : MessageDirection.OUT,
+      senderType,
+      content,
+      attachments: msg.attachments?.length
+        ? (msg.attachments.map((a) => ({ type: a.fileType ?? 'file', url: a.dataUrl ?? null, transcription: msg.transcription ?? null })) as Prisma.InputJsonValue)
+        : undefined,
+      sentAt,
+    });
+    if (!created) return 'IGNORED';
+
+    // Lead: el de la persona, o el del código de referencia (une comentario/TikTok con WhatsApp).
+    let lead: Lead;
+    let leadCreated = false;
+    const ref = incoming ? findRefCode(content) : null;
+    const refLead = ref ? await this.prisma.lead.findUnique({ where: { refCode: ref } }) : null;
+    const open = await this.core.findOpenLead(identity.id);
+
+    if (refLead && !open && refLead.identityId !== identity.id) {
+      lead = await this.prisma.lead.update({
+        where: { id: refLead.id },
+        // El teléfono (WhatsApp) es la identidad más estable: el lead pasa a ella.
+        data: { identityId: identity.id, ...(identity.clientId && !refLead.clientId ? { clientId: identity.clientId } : {}) },
+      });
+      await this.core.addEvent(lead.id, 'enlace_ref', { ref, canal: channel }, 'sistema');
+    } else {
+      const ensured = await this.core.ensureLead({
+        identity,
+        source: channel,
+        stage: incoming ? LeadStage.NUEVO : LeadStage.CONTACTADO,
+        assignedUserId: line?.ownerUserId ?? null,
+        firstContactAt: sentAt,
+      });
+      lead = ensured.lead;
+      leadCreated = ensured.created;
+      if (refLead && refLead.id !== lead.id) {
+        await this.prisma.lead.update({
+          where: { id: lead.id },
+          data: {
+            propertyId: lead.propertyId ?? refLead.propertyId,
+            socialPostId: lead.socialPostId ?? refLead.socialPostId,
+          },
+        });
+        await this.core.addEvent(lead.id, 'enlace_ref', { ref, leadOrigen: refLead.id }, 'sistema');
+      }
+    }
+
+    const leadUpdate: Prisma.LeadUpdateInput = { lastMessageAt: sentAt, chatwootConversationId: data.conversation.id };
+    if (!incoming && senderType === MessageSender.AGENT && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
+    if (!incoming && senderType === MessageSender.BOT && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
+
+    if (incoming && !lead.propertyId && content) {
+      const match = await this.matcher.matchWhatsApp({
+        lineCode: line?.code ?? WhatsappLineCode.EMPRESA,
+        text: content,
+        referralSourceId: msg.referralSourceId,
+      });
+      if (match.propertyId) {
+        leadUpdate.property = { connect: { id: match.propertyId } };
+        if (match.socialPostId) leadUpdate.socialPost = { connect: { id: match.socialPostId } };
+        await this.core.addEvent(lead.id, 'palabra_clave', match, 'sistema');
+      }
+    }
+    lead = await this.prisma.lead.update({ where: { id: lead.id }, data: leadUpdate });
+
+    conversation = await this.prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        leadId: lead.id,
+        status: STATUS[data.conversation.status] ?? conversation.status,
+        assigneeName: data.conversation.assigneeName ?? conversation.assigneeName,
+        // Un humano respondió (no el bot): el bot se pausa en esta conversación.
+        ...(senderType === MessageSender.AGENT ? { botPaused: true } : {}),
+        ...(incoming ? { botPaused: this.isPausedByState(data, conversation.botPaused) } : {}),
+      },
+    });
+
+    if (leadCreated && incoming) {
+      const who = identity.displayName || identity.externalId;
+      await this.core.notifyOwnerOrAdmins(
+        line?.ownerUserId,
+        `Nuevo lead – ${this.channelLabel(channel)}`,
+        `${who}: "${(content ?? '').slice(0, 120)}"`,
+        lead,
+      );
+    }
+
+    if (incoming) await this.clientFlow.onIncoming({ line, conversation, lead });
+  }
+
+  /**
+   * El bot responde solo con la conversación en "pending" y sin la etiqueta "humano".
+   * (Al responder un agente, Chatwoot la pasa a "open"; para que el bot retome, el vendedor la
+   * devuelve a "pending" o quita la etiqueta.)
+   */
+  private isPausedByState(data: ChatwootEventData, _current: boolean): boolean {
+    const labels = data.conversation.labels ?? [];
+    if (labels.includes(HUMAN_LABEL)) return true;
+    return data.conversation.status !== 'pending';
+  }
+
+  private async handleConversationChange(data: ChatwootEventData): Promise<void | 'IGNORED'> {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { chatwootConversationId: data.conversation.id },
+    });
+    if (!conversation) return 'IGNORED';
+    const paused = this.isPausedByState(data, conversation.botPaused);
+    await this.prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        status: STATUS[data.conversation.status] ?? conversation.status,
+        assigneeName: data.conversation.assigneeName ?? conversation.assigneeName,
+        botPaused: paused,
+      },
+    });
+    // Devuelta a "pending" sin "humano": el bot retoma también a nivel de lead.
+    if (!paused && conversation.leadId) {
+      await this.prisma.lead.update({ where: { id: conversation.leadId }, data: { botPaused: false } });
+      await this.core.addEvent(conversation.leadId, 'bot_reactivado', { chatwoot: data.conversation.id }, 'sistema');
+    }
+  }
+
+  /** Bandejas API "WhatsApp Asesor" / "WhatsApp Admin – clientes". */
+  private async handleMirrorInbox(line: WhatsappLine, data: ChatwootEventData): Promise<void | 'IGNORED'> {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { chatwootConversationId: data.conversation.id },
+      include: { lead: { include: { identity: true } } },
+    });
+
+    if (data.event !== 'message_created') {
+      // En el espejo, el estado de Chatwoot no manda; solo la etiqueta "humano" pausa al bot.
+      if (conversation && (data.conversation.labels ?? []).includes(HUMAN_LABEL) && !conversation.botPaused) {
+        await this.prisma.conversation.update({ where: { id: conversation.id }, data: { botPaused: true } });
+      }
+      return 'IGNORED';
+    }
+
+    const msg = data.message;
+    const isHumanReply =
+      msg &&
+      msg.messageType === 'outgoing' &&
+      !msg.private &&
+      msg.senderType === 'user' &&
+      !(msg.externalId ?? '').startsWith('evo:');
+    if (!isHumanReply || !msg?.content?.trim()) return 'IGNORED';
+
+    const phone =
+      (conversation?.lead?.identity.kind === IdentityKind.PHONE ? conversation.lead.identity.externalId : null) ??
+      toE164(data.contact?.phone);
+    if (!phone || !line.evolutionInstance) return 'IGNORED';
+
+    const result = await this.n8n.call('bre-36-espejo-evolution', {
+      action: 'send',
+      instance: line.evolutionInstance,
+      phone,
+      text: msg.content.trim(),
+      chatwootMessageId: msg.id,
+      senderType: 'AGENT',
+    });
+    if (!result.ok) throw new Error(`No se pudo enviar por Evolution: ${result.error ?? result.status}`);
+    if (conversation && !conversation.botPaused) {
+      await this.prisma.conversation.update({ where: { id: conversation.id }, data: { botPaused: true } });
+    }
+  }
+
+  private toDate(value: number | string | undefined): Date {
+    if (typeof value === 'number') return new Date(value * 1000);
+    const d = value ? new Date(value) : new Date();
+    return Number.isNaN(d.getTime()) ? new Date() : d;
+  }
+
+  private attachmentLabel(msg: NonNullable<ChatwootEventData['message']>): string | null {
+    const type = msg.attachments?.[0]?.fileType;
+    return type ? `[${type}]` : null;
+  }
+
+  private channelLabel(channel: LeadChannel): string {
+    return channel === LeadChannel.MESSENGER
+      ? 'Messenger'
+      : channel === LeadChannel.INSTAGRAM
+        ? 'Instagram'
+        : 'WhatsApp Empresa';
+  }
+}

@@ -57,7 +57,15 @@ async function bootstrap() {
     const ct = String(req.headers?.['content-type'] || '').toLowerCase();
     return ct.includes('application/x-www-form-urlencoded');
   };
-  app.use(json({ limit: DEFAULT_BODY_LIMIT, type: onlyJson }));
+  // Las llamadas firmadas de n8n (/api/internal/*) necesitan el cuerpo original para verificar el HMAC.
+  const keepRawBodyForInternal = (req: any, _res: unknown, buf: Buffer) => {
+    if (String(req.originalUrl || req.url || '').startsWith('/api/internal/')) {
+      req.rawBody = Buffer.from(buf);
+    }
+  };
+  app.use(
+    json({ limit: DEFAULT_BODY_LIMIT, type: onlyJson, verify: keepRawBodyForInternal }),
+  );
   app.use(urlencoded({ extended: true, limit: DEFAULT_BODY_LIMIT, type: onlyUrlencoded }));
 
   app.setGlobalPrefix('api', {

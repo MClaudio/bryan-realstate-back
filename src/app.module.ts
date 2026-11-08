@@ -19,12 +19,23 @@ import { GoogleContactsModule } from './google-contacts/google-contacts.module';
 import { SyncContactsModule } from './sync-contacts/sync-contacts.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RecommendationsModule } from './recommendations/recommendations.module';
+import { validateEnv } from './config/env.validation';
+import { RedisModule } from './redis/redis.module';
+import { N8nModule } from './integrations/n8n/n8n.module';
+import { InternalModule } from './internal/internal.module';
+import { LeadCaptureModule } from './lead-capture/lead-capture.module';
+import { AgentModule } from './agent/agent.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    RedisModule,
+    N8nModule,
+    InternalModule,
+    LeadCaptureModule,
+    AgentModule,
     ProfilesModule,
     UsersModule,
     AuthModule,

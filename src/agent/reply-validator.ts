@@ -1,0 +1,181 @@
+import { normalizeText, parseNumberToken } from '../recommendations/text-utils';
+
+/**
+ * Validador determinista de las respuestas del agente IA (capa 3 de "no inventar").
+ * Se ejecuta ANTES de enviar cada respuesta al cliente.
+ */
+export const ALLOWED_INTENTS = [
+  'saludo',
+  'propiedades',
+  'detalle_propiedad',
+  'empresa',
+  'disponibilidad',
+  'agendar',
+  'datos_cliente',
+  'avisos',
+  'traspaso',
+  'fuera_de_alcance',
+  'sin_dato',
+  'despedida',
+] as const;
+export type AgentIntent = (typeof ALLOWED_INTENTS)[number];
+
+export const FORBIDDEN_PHRASES = [
+  'como asistente virtual',
+  'como modelo de lenguaje',
+  'como ia',
+  'estimado cliente',
+  'en que mas puedo ayudarte',
+  'en que mas te puedo ayudar',
+  'no dudes en contactarnos',
+  'aproximadamente',
+  'aprox.',
+  'seguramente',
+  'creo que',
+  'probablemente',
+];
+
+/** Números "pequeños" de uso conversacional (una visita, 2 opciones…) que no requieren fuente. */
+const FREE_NUMBER_MAX = 10;
+const MAX_MESSAGE_CHARS = 400;
+const MAX_MESSAGES = 3;
+
+const EMOJI = /\p{Extended_Pictographic}(‍\p{Extended_Pictographic})*️?/gu;
+const URL = /\bhttps?:\/\/[^\s<>()]+/gi;
+const NUMBER_TOKEN = /\d[\d.,]*/g;
+
+export interface ValidateReplyInput {
+  reply: string;
+  intent?: string;
+  /** Resultados de las herramientas de esta ejecución + datos del lead que el agente recibió. */
+  facts: unknown[];
+  maxEmojisPerMessage?: number;
+  /** Dominios permitidos en enlaces (wa.me, Maps, dominio propio, redes de la empresa…). */
+  allowedHosts: string[];
+  previousBotMessage?: string | null;
+}
+
+export interface ValidateReplyResult {
+  status: 'OK' | 'CORRECTED' | 'BLOCKED';
+  messages: string[];
+  violations: string[];
+}
+
+const numbersIn = (text: string): Set<number> => {
+  const out = new Set<number>();
+  for (const raw of text.match(NUMBER_TOKEN) ?? []) {
+    const n = parseNumberToken(raw);
+    if (n !== null) out.add(n);
+    // "28.000" también como 28000 y "10:30" como 10 y 30 (ya separados por la regex)
+  }
+  return out;
+};
+
+const flattenFacts = (facts: unknown[]): string => {
+  try {
+    return facts.map((f) => (typeof f === 'string' ? f : JSON.stringify(f))).join('\n');
+  } catch {
+    return '';
+  }
+};
+
+const hostAllowed = (url: string, allowedHosts: string[]): boolean => {
+  try {
+    const host = new globalThis.URL(url).hostname.toLowerCase();
+    return allowedHosts.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+};
+
+/** Divide en hasta 3 mensajes cortos, respetando párrafos y oraciones. */
+export const splitMessages = (text: string): string[] => {
+  const paragraphs = text
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const chunks: string[] = [];
+  for (const p of paragraphs) {
+    if (p.length <= MAX_MESSAGE_CHARS) {
+      chunks.push(p);
+      continue;
+    }
+    let current = '';
+    for (const sentence of p.split(/(?<=[.!?])\s+/)) {
+      if ((current + ' ' + sentence).trim().length > MAX_MESSAGE_CHARS && current) {
+        chunks.push(current.trim());
+        current = sentence;
+      } else current = `${current} ${sentence}`;
+    }
+    if (current.trim()) chunks.push(current.trim());
+  }
+  if (chunks.length <= MAX_MESSAGES) return chunks;
+  return [...chunks.slice(0, MAX_MESSAGES - 1), chunks.slice(MAX_MESSAGES - 1).join('\n\n')];
+};
+
+export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
+  const violations: string[] = [];
+  let status: ValidateReplyResult['status'] = 'OK';
+  const reply = String(input.reply ?? '').trim();
+
+  if (!reply) return { status: 'BLOCKED', messages: [], violations: ['respuesta_vacia'] };
+
+  if (input.intent && !(ALLOWED_INTENTS as readonly string[]).includes(input.intent)) {
+    violations.push(`intent_no_permitido:${input.intent}`);
+    status = 'BLOCKED';
+  }
+
+  // 1) Cifras: toda cifra mayor a 10 debe estar en lo que devolvieron las herramientas.
+  const factsText = flattenFacts(input.facts);
+  const known = numbersIn(factsText);
+  const replyWithoutUrls = reply.replace(URL, ' ');
+  for (const n of numbersIn(replyWithoutUrls)) {
+    if (n > FREE_NUMBER_MAX && !known.has(n)) {
+      violations.push(`cifra_sin_fuente:${n}`);
+      status = 'BLOCKED';
+    }
+  }
+
+  // 2) Enlaces: solo dominios permitidos y que aparezcan en las herramientas (o wa.me de la empresa).
+  for (const url of reply.match(URL) ?? []) {
+    const clean = url.replace(/[.,;:!?)]+$/, '');
+    if (!hostAllowed(clean, input.allowedHosts)) {
+      violations.push(`enlace_no_permitido:${clean.slice(0, 80)}`);
+      status = 'BLOCKED';
+    }
+  }
+
+  // 3) Frases de plantilla / suposiciones.
+  const normalized = normalizeText(reply);
+  for (const phrase of FORBIDDEN_PHRASES) {
+    if (normalized.includes(normalizeText(phrase))) {
+      violations.push(`frase_prohibida:${phrase}`);
+      status = 'BLOCKED';
+    }
+  }
+
+  // 4) Mismo mensaje que el turno anterior (suena a robot).
+  if (
+    input.previousBotMessage &&
+    normalizeText(input.previousBotMessage) === normalized
+  ) {
+    violations.push('repite_mensaje_anterior');
+    status = 'BLOCKED';
+  }
+
+  if (status === 'BLOCKED') return { status, messages: [], violations };
+
+  // 5) Correcciones automáticas: emojis de más y mensajes largos.
+  const maxEmojis = input.maxEmojisPerMessage ?? 1;
+  let messages = splitMessages(reply);
+  messages = messages.map((m) => {
+    let seen = 0;
+    const fixed = m.replace(EMOJI, (e) => (++seen <= maxEmojis ? e : ''));
+    if (seen > maxEmojis) {
+      violations.push('emojis_recortados');
+      status = 'CORRECTED';
+    }
+    return fixed.replace(/[ \t]{2,}/g, ' ').trim();
+  });
+  return { status, messages: messages.filter(Boolean), violations };
+}

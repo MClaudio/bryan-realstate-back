@@ -1,0 +1,249 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  ContactIdentity,
+  Conversation,
+  IdentityKind,
+  Lead,
+  LeadChannel,
+  LeadStage,
+  Message,
+  MessageDirection,
+  MessageSender,
+  NotificationActionType,
+  Prisma,
+  UserType,
+  WhatsappLineCode,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { phoneTail } from './utils/phone';
+import { generateRefCode } from './utils/ref-code';
+
+/** Etapas que cierran un lead: si la persona vuelve a escribir, se abre uno nuevo. */
+const CLOSED_STAGES: LeadStage[] = [LeadStage.GANADO, LeadStage.PERDIDO];
+
+export interface UpsertIdentityInput {
+  kind: IdentityKind;
+  externalId: string;
+  displayName?: string | null;
+  username?: string | null;
+}
+
+export interface EnsureLeadInput {
+  identity: ContactIdentity;
+  source: LeadChannel;
+  stage?: LeadStage;
+  assignedUserId?: string | null;
+  propertyId?: string | null;
+  socialPostId?: string | null;
+  firstContactAt?: Date;
+}
+
+export interface AddMessageInput {
+  conversationId: string;
+  externalId: string;
+  direction: MessageDirection;
+  senderType: MessageSender;
+  content: string | null;
+  attachments?: Prisma.InputJsonValue;
+  sentAt: Date;
+}
+
+/** Operaciones comunes de captación: persona, lead, conversación y mensajes (todas idempotentes). */
+@Injectable()
+export class CaptureCoreService {
+  private readonly logger = new Logger(CaptureCoreService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async upsertIdentity(input: UpsertIdentityInput): Promise<ContactIdentity> {
+    const identity = await this.prisma.contactIdentity.upsert({
+      where: { kind_externalId: { kind: input.kind, externalId: input.externalId } },
+      create: {
+        kind: input.kind,
+        externalId: input.externalId,
+        displayName: input.displayName ?? null,
+        username: input.username ?? null,
+      },
+      update: {
+        ...(input.displayName ? { displayName: input.displayName } : {}),
+        ...(input.username ? { username: input.username } : {}),
+      },
+    });
+    if (!identity.clientId && identity.kind === IdentityKind.PHONE) {
+      return this.linkClientByPhone(identity);
+    }
+    return identity;
+  }
+
+  /** Une la identidad con un Client existente que tenga el mismo teléfono (últimos 9 dígitos). */
+  private async linkClientByPhone(identity: ContactIdentity): Promise<ContactIdentity> {
+    const tail = phoneTail(identity.externalId);
+    if (tail.length < 9) return identity;
+    const client = await this.prisma.client.findFirst({
+      where: { phone: { endsWith: tail } },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!client) return identity;
+    return this.prisma.contactIdentity.update({
+      where: { id: identity.id },
+      data: { clientId: client.id },
+    });
+  }
+
+  /** Lead abierto más reciente de la persona. */
+  findOpenLead(identityId: string): Promise<Lead | null> {
+    return this.prisma.lead.findFirst({
+      where: { identityId, stage: { notIn: CLOSED_STAGES } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Devuelve el lead abierto o crea uno nuevo. `created` indica si se creó ahora. */
+  async ensureLead(input: EnsureLeadInput): Promise<{ lead: Lead; created: boolean }> {
+    const existing = await this.findOpenLead(input.identity.id);
+    if (existing) return { lead: existing, created: false };
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const lead = await this.prisma.lead.create({
+          data: {
+            identityId: input.identity.id,
+            clientId: input.identity.clientId,
+            source: input.source,
+            stage: input.stage ?? LeadStage.NUEVO,
+            refCode: generateRefCode(input.source),
+            assignedUserId: input.assignedUserId ?? null,
+            propertyId: input.propertyId ?? null,
+            socialPostId: input.socialPostId ?? null,
+            firstContactAt: input.firstContactAt ?? new Date(),
+            lastMessageAt: input.firstContactAt ?? new Date(),
+          },
+        });
+        await this.addEvent(lead.id, 'lead_creado', { source: input.source }, 'sistema');
+        return { lead, created: true };
+      } catch (error) {
+        // Colisión de ref_code (muy improbable): se reintenta con otro código.
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw new Error('No se pudo generar un ref_code único para el lead.');
+  }
+
+  addEvent(leadId: string, type: string, detail: unknown, actor: string) {
+    return this.prisma.leadEvent.create({
+      data: {
+        leadId,
+        type,
+        detail: (detail as Prisma.InputJsonValue) ?? undefined,
+        actor,
+      },
+    });
+  }
+
+  async upsertConversation(input: {
+    channel: LeadChannel;
+    externalThreadId: string;
+    lineCode?: WhatsappLineCode | null;
+    leadId?: string | null;
+    chatwootConversationId?: number | null;
+    chatwootInboxId?: number | null;
+  }): Promise<Conversation> {
+    return this.prisma.conversation.upsert({
+      where: {
+        channel_externalThreadId: {
+          channel: input.channel,
+          externalThreadId: input.externalThreadId,
+        },
+      },
+      create: {
+        channel: input.channel,
+        externalThreadId: input.externalThreadId,
+        lineCode: input.lineCode ?? null,
+        leadId: input.leadId ?? null,
+        chatwootConversationId: input.chatwootConversationId ?? null,
+        chatwootInboxId: input.chatwootInboxId ?? null,
+      },
+      update: {
+        ...(input.leadId ? { leadId: input.leadId } : {}),
+        ...(input.chatwootConversationId
+          ? { chatwootConversationId: input.chatwootConversationId }
+          : {}),
+        ...(input.chatwootInboxId ? { chatwootInboxId: input.chatwootInboxId } : {}),
+      },
+    });
+  }
+
+  /** Inserta el mensaje una sola vez por externalId (anti-duplicados y anti-eco). */
+  async addMessage(
+    input: AddMessageInput,
+  ): Promise<{ message: Message; created: boolean }> {
+    const existing = await this.prisma.message.findUnique({
+      where: { externalId: input.externalId },
+    });
+    if (existing) return { message: existing, created: false };
+    try {
+      const message = await this.prisma.message.create({ data: input });
+      await this.prisma.conversation.update({
+        where: { id: input.conversationId },
+        data: { lastMessageAt: input.sentAt },
+      });
+      return { message, created: true };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const message = await this.prisma.message.findUniqueOrThrow({
+          where: { externalId: input.externalId },
+        });
+        return { message, created: false };
+      }
+      throw error;
+    }
+  }
+
+  /** Avisa al dueño de la línea; si no tiene, a los ADMIN activos. */
+  async notifyOwnerOrAdmins(
+    ownerUserId: string | null | undefined,
+    title: string,
+    message: string,
+    lead: Lead,
+  ): Promise<void> {
+    const recipients = ownerUserId
+      ? [ownerUserId]
+      : (
+          await this.prisma.user.findMany({
+            where: { type: UserType.ADMIN, isActive: true },
+            select: { id: true },
+          })
+        ).map((u) => u.id);
+    for (const userId of recipients) {
+      try {
+        await this.notifications.createForUser({
+          userId,
+          title,
+          message,
+          path: `/admin/leads/${lead.id}`,
+          actionType: NotificationActionType.NAVIGATE,
+          entityType: 'lead',
+          entityId: lead.id,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `No se pudo notificar a ${userId}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
+  }
+}

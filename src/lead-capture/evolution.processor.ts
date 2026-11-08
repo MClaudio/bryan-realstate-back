@@ -1,0 +1,323 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  IdentityKind,
+  IntegrationEvent,
+  IntegrationSource,
+  LeadChannel,
+  LeadStage,
+  MessageDirection,
+  MessageSender,
+  Prisma,
+  SocialPlatform,
+  WhatsappLine,
+  WhatsappLineCode,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { N8nClientService } from '../integrations/n8n/n8n-client.service';
+import { InboundQueueService } from '../internal/inbound-queue.service';
+import { CaptureCoreService } from './capture-core.service';
+import { ClientFlowService } from './client-flow.service';
+import { ContactGuardService } from './contact-guard.service';
+import { KeywordMatcherService } from './keyword-matcher.service';
+import { WhatsappLinesService } from './whatsapp-lines.service';
+import type { EvolutionMessageDataDto } from './dto/evolution.dto';
+import { isGroupOrBroadcastJid, phoneFromJid, toE164 } from './utils/phone';
+
+export type EvolutionRoute = 'polo' | 'client' | 'ignored';
+
+export interface RouteDecision {
+  route: EvolutionRoute;
+  reason?: string;
+}
+
+/** Retraso para mensajes propios (fromMe): da tiempo a que n8n registre los que envió el bot. */
+export const FROM_ME_DELAY_MS = 4000;
+
+/**
+ * Mensajes de las 2 instancias de Evolution (líneas ADMIN y ASESOR).
+ * - Línea ADMIN + remitente ADMIN verificado → Polo (no se guarda: es uso interno).
+ * - Cualquier cliente, en cualquiera de las dos → flujo de cliente: se guarda, se crea el lead,
+ *   se refleja en Chatwoot y (fase 3) responde el agente por la misma línea.
+ */
+@Injectable()
+export class EvolutionProcessor implements OnModuleInit {
+  private readonly logger = new Logger(EvolutionProcessor.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queue: InboundQueueService,
+    private readonly lines: WhatsappLinesService,
+    private readonly guard: ContactGuardService,
+    private readonly core: CaptureCoreService,
+    private readonly matcher: KeywordMatcherService,
+    private readonly clientFlow: ClientFlowService,
+    private readonly n8n: N8nClientService,
+  ) {}
+
+  onModuleInit(): void {
+    this.queue.register(IntegrationSource.EVOLUTION, (event) => this.handle(event));
+  }
+
+  resolvePhone(data: Pick<EvolutionMessageDataDto, 'phone' | 'remoteJid'>): string | null {
+    return toE164(data.phone) ?? phoneFromJid(data.remoteJid);
+  }
+
+  /** Decisión síncrona (n8n la necesita para saber si continúa con Polo). */
+  async decideRoute(data: EvolutionMessageDataDto): Promise<RouteDecision> {
+    const line = await this.lines.byInstance(data.instance);
+    if (!line || !line.isActive) return { route: 'ignored', reason: 'linea_desconocida' };
+    if (isGroupOrBroadcastJid(data.remoteJid)) return { route: 'ignored', reason: 'grupo_o_difusion' };
+    const phone = this.resolvePhone(data);
+    if (!phone) return { route: 'ignored', reason: 'sin_telefono' };
+
+    const counterpartIsAdmin = await this.guard.isActiveAdmin(phone);
+    if (line.code === WhatsappLineCode.ADMIN && counterpartIsAdmin) {
+      // Mensajes de un ADMIN a Polo → Polo. Respuestas de Polo (fromMe) a un ADMIN → nada.
+      return data.fromMe ? { route: 'ignored', reason: 'respuesta_polo' } : { route: 'polo' };
+    }
+    if (!data.fromMe && (await this.guard.isBlacklisted(phone))) {
+      return { route: 'ignored', reason: 'lista_negra' };
+    }
+    return { route: 'client' };
+  }
+
+  /** Procesa un evento de cliente ya guardado en integration_events. */
+  async handle(event: IntegrationEvent): Promise<void | 'IGNORED'> {
+    const data = event.payload as unknown as EvolutionMessageDataDto;
+    const line = await this.lines.byInstance(data.instance);
+    const phone = this.resolvePhone(data);
+    if (!line || !phone) return 'IGNORED';
+
+    const isImport = data.import === true;
+    const channel =
+      line.code === WhatsappLineCode.ADMIN
+        ? LeadChannel.WHATSAPP_ADMIN
+        : line.code === WhatsappLineCode.ASESOR
+          ? LeadChannel.WHATSAPP_ASESOR
+          : LeadChannel.WHATSAPP_CLOUD;
+    const sentAt = new Date((data.timestamp || Math.floor(Date.now() / 1000)) * 1000);
+
+    const identity = await this.core.upsertIdentity({
+      kind: IdentityKind.PHONE,
+      externalId: phone,
+      displayName: data.fromMe ? null : data.pushName ?? null,
+    });
+
+    const conversation = await this.core.upsertConversation({
+      channel,
+      externalThreadId: `${data.instance}:${phone}`,
+      lineCode: line.code,
+      chatwootInboxId: line.chatwootInboxId,
+    });
+
+    const content = this.messageContent(data);
+    const { message, created } = await this.core.addMessage({
+      conversationId: conversation.id,
+      externalId: `evo:${data.instance}:${data.messageId}`,
+      direction: data.fromMe ? MessageDirection.OUT : MessageDirection.IN,
+      senderType: data.fromMe ? MessageSender.AGENT : MessageSender.CONTACT,
+      content,
+      attachments: data.mediaType
+        ? ([{ type: data.mediaType, transcription: data.transcription ?? null }] as Prisma.InputJsonValue)
+        : undefined,
+      sentAt,
+    });
+    // Duplicado, o eco de un mensaje que el bot/Chatwoot ya registró al enviarlo.
+    if (!created) return 'IGNORED';
+
+    const { lead, created: leadCreated } = await this.core.ensureLead({
+      identity,
+      source: channel,
+      stage: data.fromMe || isImport ? LeadStage.CONTACTADO : LeadStage.NUEVO,
+      assignedUserId: line.ownerUserId,
+      firstContactAt: sentAt,
+    });
+
+    const leadUpdate: Prisma.LeadUpdateInput = { lastMessageAt: sentAt };
+    if (data.fromMe && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
+    if (!conversation.leadId) {
+      await this.prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          lead: { connect: { id: lead.id } },
+          // El asesor escribió desde su celular: el humano tomó el control de esta conversación.
+          ...(data.fromMe && !isImport ? { botPaused: true } : {}),
+        },
+      });
+    } else if (data.fromMe && !isImport && !conversation.botPaused) {
+      await this.prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { botPaused: true },
+      });
+    }
+
+    // Palabra clave / estado / anuncio / código: solo en mensajes del cliente y si aún no hay propiedad.
+    if (!data.fromMe && !lead.propertyId && content) {
+      const match = await this.matcher.matchWhatsApp({
+        lineCode: line.code,
+        text: content,
+        quotedStanzaId: data.quotedStanzaId,
+      });
+      if (match.propertyId) {
+        leadUpdate.property = { connect: { id: match.propertyId } };
+        if (match.socialPostId) leadUpdate.socialPost = { connect: { id: match.socialPostId } };
+        await this.recordKeywordInteraction(data, phone, match, lead.id, sentAt);
+        await this.core.addEvent(lead.id, 'palabra_clave', { ...match, line: line.code }, 'sistema');
+      } else if (match.ambiguousPropertyIds.length) {
+        await this.core.addEvent(
+          lead.id,
+          'palabra_clave_ambigua',
+          { propertyIds: match.ambiguousPropertyIds, line: line.code },
+          'sistema',
+        );
+      }
+    }
+    const updatedLead = await this.prisma.lead.update({ where: { id: lead.id }, data: leadUpdate });
+
+    if (isImport) return;
+
+    if (leadCreated && !data.fromMe) {
+      const who = identity.displayName ? `${identity.displayName} (${phone})` : phone;
+      await this.core.notifyOwnerOrAdmins(
+        line.ownerUserId,
+        `Nuevo lead – ${line.displayName}`,
+        `${who} escribió por ${line.displayName}: "${(content ?? '').slice(0, 120)}"`,
+        updatedLead,
+      );
+    }
+
+    await this.mirrorToChatwoot(line, conversation.id, identity.displayName, phone, message.id, {
+      content,
+      fromMe: data.fromMe,
+      externalId: message.externalId,
+      sentAt,
+    });
+
+    if (!data.fromMe) {
+      const freshConversation = await this.prisma.conversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      });
+      await this.clientFlow.onIncoming({ line, conversation: freshConversation, lead: updatedLead });
+    }
+  }
+
+  /** Registra un mensaje que n8n envió por Evolution, para que el eco fromMe no pause al bot. */
+  async registerOutbound(input: {
+    instance: string;
+    messageId: string;
+    phone: string;
+    text?: string;
+    senderType: 'BOT' | 'AGENT';
+    sentAt?: string;
+  }): Promise<{ registered: boolean }> {
+    const line = await this.lines.byInstance(input.instance);
+    const phone = toE164(input.phone);
+    if (!line || !phone) return { registered: false };
+    const channel =
+      line.code === WhatsappLineCode.ADMIN ? LeadChannel.WHATSAPP_ADMIN : LeadChannel.WHATSAPP_ASESOR;
+    const conversation = await this.core.upsertConversation({
+      channel,
+      externalThreadId: `${input.instance}:${phone}`,
+      lineCode: line.code,
+    });
+    const { created } = await this.core.addMessage({
+      conversationId: conversation.id,
+      externalId: `evo:${input.instance}:${input.messageId}`,
+      direction: MessageDirection.OUT,
+      senderType: input.senderType === 'BOT' ? MessageSender.BOT : MessageSender.AGENT,
+      content: input.text ?? null,
+      sentAt: input.sentAt ? new Date(input.sentAt) : new Date(),
+    });
+    if (input.senderType === 'AGENT' && !conversation.botPaused) {
+      await this.prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { botPaused: true },
+      });
+    }
+    return { registered: created };
+  }
+
+  private messageContent(data: EvolutionMessageDataDto): string | null {
+    const text = (data.text ?? '').trim();
+    if (text) return text;
+    if (data.transcription) return data.transcription.trim();
+    return data.mediaType ? `[${data.mediaType}]` : null;
+  }
+
+  private async recordKeywordInteraction(
+    data: EvolutionMessageDataDto,
+    phone: string,
+    match: { propertyId: string | null; socialPostId: string | null; keyword: string | null },
+    leadId: string,
+    sentAt: Date,
+  ): Promise<void> {
+    try {
+      await this.prisma.socialComment.create({
+        data: {
+          platform: SocialPlatform.WHATSAPP,
+          externalCommentId: `${data.instance}:${data.messageId}`,
+          externalPostId: data.quotedStanzaId ?? null,
+          socialPostId: match.socialPostId,
+          authorExternalId: phone,
+          authorName: data.pushName ?? null,
+          text: (data.text ?? '').slice(0, 2000),
+          matchedKeyword: match.keyword,
+          propertyId: match.propertyId,
+          status: 'RECEIVED',
+          leadId,
+          commentedAt: sentAt,
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) {
+        throw error;
+      }
+    }
+  }
+
+  /** Espejo en la bandeja API de Chatwoot de la línea (BRE-36). No bloquea la captura si falla. */
+  private async mirrorToChatwoot(
+    line: WhatsappLine,
+    conversationId: string,
+    displayName: string | null,
+    phone: string,
+    messageId: string,
+    message: { content: string | null; fromMe: boolean; externalId: string; sentAt: Date },
+  ): Promise<void> {
+    if (!line.chatwootInboxId || !this.n8n.enabled) return;
+    const result = await this.n8n.call<{
+      chatwootConversationId?: number;
+      chatwootContactId?: number;
+    }>('bre-36-espejo-evolution', {
+      action: 'mirror',
+      line: line.code,
+      inboxId: line.chatwootInboxId,
+      contact: { phone, name: displayName },
+      message: {
+        id: messageId,
+        externalId: message.externalId,
+        content: message.content,
+        direction: message.fromMe ? 'outgoing' : 'incoming',
+        sentAt: message.sentAt.toISOString(),
+      },
+    });
+    const cwConversationId = Number(result.data?.chatwootConversationId);
+    if (result.ok && Number.isInteger(cwConversationId) && cwConversationId > 0) {
+      await this.prisma.conversation
+        .update({
+          where: { id: conversationId },
+          data: { chatwootConversationId: cwConversationId },
+        })
+        .catch(() => undefined);
+    }
+    const cwContactId = Number(result.data?.chatwootContactId);
+    if (result.ok && Number.isInteger(cwContactId) && cwContactId > 0) {
+      await this.prisma.contactIdentity
+        .update({
+          where: { kind_externalId: { kind: IdentityKind.PHONE, externalId: phone } },
+          data: { chatwootContactId: cwContactId },
+        })
+        .catch(() => undefined);
+    }
+  }
+}
