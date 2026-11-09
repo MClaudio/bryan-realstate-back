@@ -5,6 +5,7 @@ import { ContactAiParserService } from './contact-ai-parser.service';
 import { PropertyDescriptionAiService } from './property-description-ai.service';
 import { ClientCriteriaAiService } from './client-criteria-ai.service';
 import { OpenAiUsageService } from './openai-usage.service';
+import { PropertyAlertMessageAiService } from './property-alert-message-ai.service';
 import { AiController } from './ai.controller';
 
 @Module({
@@ -15,7 +16,8 @@ import { AiController } from './ai.controller';
     PropertyDescriptionAiService,
     ClientCriteriaAiService,
     OpenAiUsageService,
+    PropertyAlertMessageAiService,
   ],
-  exports: [ContactAiParserService, PropertyDescriptionAiService, ClientCriteriaAiService],
+  exports: [ContactAiParserService, PropertyDescriptionAiService, ClientCriteriaAiService, PropertyAlertMessageAiService],
 })
 export class AiModule {}

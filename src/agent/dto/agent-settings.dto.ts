@@ -38,6 +38,8 @@ export class UpdateAgentSettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) tiktokReplyVariants?: string[];
   @IsOptional() @IsObject() guideMessages?: Record<string, string>;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl() privacyNoticeUrl?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ require_tld: false }) chatwootBaseUrl?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) chatwootAccountId?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(7) commentWindowDays?: number;
   @IsOptional() @IsBoolean() alertsAuto?: boolean;
   @IsOptional() @IsEnum(MatchLevel) alertsMinLevel?: MatchLevel;

@@ -316,6 +316,10 @@ export class PropertiesService {
     if (!propertyModelFields.has('isActive')) {
       delete updateData.isActive;
     }
+    // Avisos a interesados: si se despublica, la próxima publicación vuelve a disparar el aviso automático.
+    if (property.isPublic && updateData.isPublic === false) {
+      updateData.alertsAutoSentAt = null;
+    }
 
     // Handle files update if provided
     if (fileIds !== undefined || documentFileIds !== undefined) {

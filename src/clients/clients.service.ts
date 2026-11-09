@@ -240,6 +240,13 @@ export class ClientsService {
       data.password = await bcrypt.hash(password, salt);
     }
 
+    // Preferencia de avisos marcada a mano por el asesor (queda la fecha y el origen).
+    if (updateData.alertsPreference !== undefined && updateData.alertsPreference !== client.alertsPreference) {
+      data.alertsPreferenceAt = new Date();
+      data.alertsPreferenceSource = 'asesor';
+      data.alertsPreferenceEvidence = Prisma.DbNull;
+    }
+
     const updatedClient = await this.prisma.client.update({
       where: { id },
       data,

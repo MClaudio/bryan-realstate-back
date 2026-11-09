@@ -26,6 +26,8 @@ import { InternalModule } from './internal/internal.module';
 import { LeadCaptureModule } from './lead-capture/lead-capture.module';
 import { AgentModule } from './agent/agent.module';
 import { SocialPostsModule } from './social-posts/social-posts.module';
+import { LeadsModule } from './leads/leads.module';
+import { PropertyAlertsModule } from './property-alerts/property-alerts.module';
 
 @Module({
   imports: [
@@ -38,6 +40,8 @@ import { SocialPostsModule } from './social-posts/social-posts.module';
     LeadCaptureModule,
     AgentModule,
     SocialPostsModule,
+    LeadsModule,
+    PropertyAlertsModule,
     ProfilesModule,
     UsersModule,
     AuthModule,

@@ -16,6 +16,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { InboundQueueService } from '../internal/inbound-queue.service';
+import { AlertRepliesService } from './alert-replies.service';
 import { CaptureCoreService } from './capture-core.service';
 import { ClientFlowService } from './client-flow.service';
 import { ContactGuardService } from './contact-guard.service';
@@ -54,6 +55,7 @@ export class ChatwootProcessor implements OnModuleInit {
     private readonly matcher: KeywordMatcherService,
     private readonly clientFlow: ClientFlowService,
     private readonly n8n: N8nClientService,
+    private readonly alertReplies: AlertRepliesService,
   ) {}
 
   onModuleInit(): void {
@@ -191,6 +193,18 @@ export class ChatwootProcessor implements OnModuleInit {
       }
     }
     lead = await this.prisma.lead.update({ where: { id: lead.id }, data: leadUpdate });
+
+    // Respuesta a un aviso de nueva propiedad (botones de la plantilla o texto libre en 7 días).
+    if (incoming && channel === LeadChannel.WHATSAPP_CLOUD && identityRef.kind === IdentityKind.PHONE) {
+      const reply = await this.alertReplies.onIncoming({
+        phone: identityRef.externalId,
+        content,
+        lead,
+        leadCreated,
+        messageId: `cw:${msg.id}`,
+      });
+      if (reply) lead = await this.prisma.lead.findUniqueOrThrow({ where: { id: lead.id } });
+    }
 
     conversation = await this.prisma.conversation.update({
       where: { id: conversation.id },

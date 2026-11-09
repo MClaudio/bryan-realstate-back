@@ -1102,6 +1102,9 @@ model LeadCaptureSettings {
   /// { out_of_scope, no_data, not_found, handoff }
   guideMessages       Json?      @map("guide_messages")
   privacyNoticeUrl    String?    @map("privacy_notice_url")
+  /// URL web de Chatwoot y número de cuenta (no son secretos): para los enlaces "Abrir en Chatwoot"
+  chatwootBaseUrl     String?    @map("chatwoot_base_url")
+  chatwootAccountId   Int?       @map("chatwoot_account_id")
   commentWindowDays   Int        @default(7) @map("comment_window_days")
   /// Aviso automático de nuevas propiedades al publicar (Público ✓)
   alertsAuto          Boolean    @default(false) @map("alerts_auto")

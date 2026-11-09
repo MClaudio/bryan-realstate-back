@@ -81,6 +81,15 @@ export class InboundQueueService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Reintento manual desde la plataforma: quita el job fallido (mismo id) y lo vuelve a encolar. */
+  async retry(event: IntegrationEvent): Promise<boolean> {
+    if (!this.queue) return false;
+    const old = await this.queue.getJob(event.id);
+    if (old) await old.remove().catch(() => undefined);
+    await this.queue.add(event.type, { eventId: event.id }, { jobId: event.id });
+    return true;
+  }
+
   private async process(job: Job<{ eventId: string }>): Promise<void> {
     const event = await this.events.findById(job.data.eventId);
     if (!event || event.status === 'PROCESSED' || event.status === 'IGNORED') return;

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InternalModule } from '../internal/internal.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { AlertRepliesService } from './alert-replies.service';
 import { CaptureCoreService } from './capture-core.service';
 import { ChatwootProcessor } from './chatwoot.processor';
 import { CommentProcessor } from './comment.processor';
@@ -24,6 +25,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
     ClientFlowService,
     EvolutionProcessor,
     ChatwootProcessor,
+    AlertRepliesService,
     CommentProcessor,
   ],
   exports: [
