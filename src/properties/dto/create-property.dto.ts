@@ -160,6 +160,11 @@ export class CreatePropertyDto {
   @IsOptional()
   isFeatured?: boolean;
 
+  /** El agente IA de clientes puede ofrecer esta propiedad (además de Pública + En venta). */
+  @IsBoolean()
+  @IsOptional()
+  botEnabled?: boolean;
+
   @IsUrl({}, { message: 'facebookUrl must be a valid URL address' })
   @IsOptional()
   @ValidateIf((obj, value) => value !== '' && value !== null && value !== undefined)

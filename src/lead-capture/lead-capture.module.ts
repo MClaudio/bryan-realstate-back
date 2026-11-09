@@ -3,6 +3,7 @@ import { InternalModule } from '../internal/internal.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { CaptureCoreService } from './capture-core.service';
 import { ChatwootProcessor } from './chatwoot.processor';
+import { CommentProcessor } from './comment.processor';
 import { ClientFlowService } from './client-flow.service';
 import { ContactGuardService } from './contact-guard.service';
 import { EvolutionProcessor } from './evolution.processor';
@@ -23,6 +24,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
     ClientFlowService,
     EvolutionProcessor,
     ChatwootProcessor,
+    CommentProcessor,
   ],
   exports: [
     WhatsappLinesService,

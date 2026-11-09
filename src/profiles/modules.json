@@ -70,12 +70,26 @@
     ]
   },
   {
+    "key": "social_posts",
+    "label": "Publicaciones",
+    "path": "/admin/publicaciones",
+    "icon": "Megaphone",
+    "inMenu": true,
+    "order": 6,
+    "actions": [
+      "access",
+      "create",
+      "edit",
+      "delete"
+    ]
+  },
+  {
     "key": "processes",
     "label": "Procesos",
     "path": "/admin/procesos",
     "icon": "Workflow",
     "inMenu": true,
-    "order": 6,
+    "order": 7,
     "actions": [
       "access",
       "create",
@@ -90,7 +104,7 @@
     "path": "/admin/archivos",
     "icon": "FolderOpen",
     "inMenu": true,
-    "order": 7,
+    "order": 8,
     "actions": [
       "access",
       "create",
@@ -106,7 +120,7 @@
     "path": "/admin/lista-negra",
     "icon": "ShieldX",
     "inMenu": true,
-    "order": 8,
+    "order": 9,
     "actions": [
       "access",
       "create",
@@ -120,7 +134,7 @@
     "path": "/admin/configuracion",
     "icon": "Settings",
     "inMenu": true,
-    "order": 9,
+    "order": 10,
     "actions": [
       "access",
       "edit"
@@ -132,7 +146,7 @@
     "path": "/admin/notificaciones",
     "icon": "Bell",
     "inMenu": false,
-    "order": 10,
+    "order": 11,
     "actions": [
       "access"
     ]

@@ -25,6 +25,7 @@ import { N8nModule } from './integrations/n8n/n8n.module';
 import { InternalModule } from './internal/internal.module';
 import { LeadCaptureModule } from './lead-capture/lead-capture.module';
 import { AgentModule } from './agent/agent.module';
+import { SocialPostsModule } from './social-posts/social-posts.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { AgentModule } from './agent/agent.module';
     InternalModule,
     LeadCaptureModule,
     AgentModule,
+    SocialPostsModule,
     ProfilesModule,
     UsersModule,
     AuthModule,
