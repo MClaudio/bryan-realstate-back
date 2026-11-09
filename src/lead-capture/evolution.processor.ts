@@ -22,6 +22,7 @@ import { KeywordMatcherService } from './keyword-matcher.service';
 import { WhatsappLinesService } from './whatsapp-lines.service';
 import type { EvolutionMessageDataDto } from './dto/evolution.dto';
 import { isGroupOrBroadcastJid, phoneFromJid, toE164 } from './utils/phone';
+import { findRefCode } from './utils/ref-code';
 
 export type EvolutionRoute = 'polo' | 'client' | 'ignored';
 
@@ -127,13 +128,19 @@ export class EvolutionProcessor implements OnModuleInit {
     // Duplicado, o eco de un mensaje que el bot/Chatwoot ya registró al enviarlo.
     if (!created) return 'IGNORED';
 
-    const { lead, created: leadCreated } = await this.core.ensureLead({
-      identity,
-      source: channel,
-      stage: data.fromMe || isImport ? LeadStage.CONTACTADO : LeadStage.NUEVO,
-      assignedUserId: line.ownerUserId,
-      firstContactAt: sentAt,
-    });
+    // Código de referencia (TK-/FB-/IG-…): une a quien comentó en redes con este chat.
+    const linked =
+      !data.fromMe && !isImport ? await this.core.linkByRefCode(identity, findRefCode(content), channel) : null;
+    const ensured = linked
+      ? { lead: linked, created: false }
+      : await this.core.ensureLead({
+          identity,
+          source: channel,
+          stage: data.fromMe || isImport ? LeadStage.CONTACTADO : LeadStage.NUEVO,
+          assignedUserId: line.ownerUserId,
+          firstContactAt: sentAt,
+        });
+    const { lead, created: leadCreated } = ensured;
 
     const leadUpdate: Prisma.LeadUpdateInput = { lastMessageAt: sentAt };
     if (data.fromMe && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;

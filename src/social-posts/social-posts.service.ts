@@ -11,8 +11,11 @@ import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { KeywordMatcherService, normalizeForKeyword } from '../lead-capture/keyword-matcher.service';
 import {
   DEFAULT_PUBLIC_REPLIES,
+  DEFAULT_TIKTOK_REPLIES,
   renderDm,
+  renderTiktokReply,
   validateDmTemplate,
+  validateTiktokReply,
   whatsappLink,
 } from '../lead-capture/comment-dm';
 import {
@@ -110,6 +113,7 @@ export class SocialPostsService {
     await this.ensureProperty(dto.propertyId);
     const dmError = validateDmTemplate(dto.dmTemplate);
     if (dmError) throw new BadRequestException(dmError);
+    this.checkTiktokReplies(dto.platform, dto.publicReplyVariants);
 
     const resolved = await this.resolvePost(dto.platform, sourceType, dto.url, dto.externalPostId);
     const keywords = this.cleanKeywords(dto.keywords);
@@ -127,7 +131,8 @@ export class SocialPostsService {
           propertyId: dto.propertyId,
           keywords,
           matchAnyComment: dto.matchAnyComment ?? false,
-          dmTemplate: dto.dmTemplate?.trim() || null,
+          // TikTok no permite DM a quien comenta: solo respuesta pública.
+          dmTemplate: dto.platform === SocialPlatform.TIKTOK ? null : dto.dmTemplate?.trim() || null,
           publicReplyVariants: (dto.publicReplyVariants ?? []).map((v) => v.trim()).filter(Boolean),
           autoReplyEnabled: dto.autoReplyEnabled ?? true,
           startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
@@ -149,6 +154,7 @@ export class SocialPostsService {
       const dmError = validateDmTemplate(dto.dmTemplate);
       if (dmError) throw new BadRequestException(dmError);
     }
+    this.checkTiktokReplies(post.platform, dto.publicReplyVariants);
     let resolved: { externalPostId: string | null; permalink: string | null } | null = null;
     if (dto.url !== undefined || dto.externalPostId !== undefined) {
       resolved = await this.resolvePost(post.platform, post.sourceType, dto.url, dto.externalPostId);
@@ -239,8 +245,8 @@ export class SocialPostsService {
   }
 
   async recent(platform: SocialPlatform): Promise<RecentPost[]> {
-    if (platform !== SocialPlatform.FACEBOOK && platform !== SocialPlatform.INSTAGRAM) {
-      throw new BadRequestException('El listado de publicaciones recientes está disponible para Facebook e Instagram.');
+    if (platform === SocialPlatform.WHATSAPP) {
+      throw new BadRequestException('El listado de publicaciones recientes está disponible para Facebook, Instagram y TikTok.');
     }
     const result = await this.n8n.call<{ posts?: RecentPost[] }>('bre-15-listar-publicaciones', { action: 'list', platform }, 30_000);
     if (!result.ok) throw new BadRequestException(`No se pudo consultar la página (${result.error ?? 'n8n no disponible'}).`);
@@ -271,7 +277,10 @@ export class SocialPostsService {
         match.socialPostId ? this.prisma.socialPost.findUnique({ where: { id: match.socialPostId } }) : null,
         this.prisma.leadCaptureSettings.findFirst(),
       ]);
-      if (property) {
+      if (property && dto.platform === SocialPlatform.TIKTOK) {
+        const variants = post?.publicReplyVariants?.length ? post.publicReplyVariants : settings?.tiktokReplyVariants?.length ? settings.tiktokReplyVariants : DEFAULT_TIKTOK_REPLIES;
+        preview = renderTiktokReply(variants[0], { username: dto.authorName ?? 'ana.re', refCode: 'TK-XXXXX' });
+      } else if (property) {
         preview = renderDm(post?.dmTemplate ?? settings?.defaultDmTemplate, {
           authorName: dto.authorName ?? 'Juan',
           property: {
@@ -383,6 +392,15 @@ export class SocialPostsService {
 
   cleanKeywords(keywords: string[]): string[] {
     return [...new Set(keywords.map((k) => normalizeForKeyword(k)).filter((k) => k.length >= 2))].slice(0, 20);
+  }
+
+  /** TikTok: cada respuesta pública sin enlaces y con {ref_code}. */
+  private checkTiktokReplies(platform: SocialPlatform, variants?: string[]) {
+    if (platform !== SocialPlatform.TIKTOK || !variants?.length) return;
+    for (const v of variants.map((x) => x.trim()).filter(Boolean)) {
+      const error = validateTiktokReply(v);
+      if (error) throw new BadRequestException(`${error} ("${v.slice(0, 60)}")`);
+    }
   }
 
   private checkSource(platform: SocialPlatform, sourceType: PostSourceType) {

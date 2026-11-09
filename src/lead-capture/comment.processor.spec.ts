@@ -108,4 +108,18 @@ describe('CommentProcessor', () => {
     expect(payload.dmText).toContain('¿Cuál te interesa?');
     expect(w.core.notifyOwnerOrAdmins).toHaveBeenCalledWith(null, 'Comentario en una publicación sin registrar', expect.any(String), expect.anything());
   });
+
+  it('TikTok: lead TK + respuesta PÚBLICA con @usuario y el código, sin DM ni enlaces', async () => {
+    const w = makeWorld({ post: { id: 'post-1', autoReplyEnabled: true, dmTemplate: null, publicReplyVariants: ['¡Hola, {usuario}! Escríbenos al WhatsApp del perfil con el código {ref_code}'] } });
+    w.core.ensureLead.mockResolvedValueOnce({ lead: { id: 'lead-1', refCode: 'TK-AB12C', propertyId: 'prop-1', socialPostId: 'post-1', assignedUserId: 'advisor-1' }, created: true } as never);
+    w.n8n.call.mockResolvedValueOnce({ ok: true, status: 200, data: { reply: { ok: true, id: 'r1' } } } as never);
+    await w.processor.handle(event({ platform: 'TIKTOK', postId: '7312345678901234567', authorName: 'ana.re' }));
+    expect(w.core.ensureLead).toHaveBeenCalledWith(expect.objectContaining({ source: LeadChannel.TIKTOK_COMMENT }));
+    const [flow, payload] = w.n8n.call.mock.calls[0] as unknown as [string, Record<string, string>];
+    expect(flow).toBe('bre-13-responder-comentario-tiktok');
+    expect(payload.text).toBe('¡Hola, @ana.re! Escríbenos al WhatsApp del perfil con el código TK-AB12C');
+    expect(payload.text).not.toMatch(/https?:|wa.me/);
+    expect(payload.videoId).toBe('7312345678901234567');
+    expect(w.updates.at(-1)).toMatchObject({ status: CommentStatus.REPLIED });
+  });
 });

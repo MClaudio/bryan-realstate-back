@@ -156,19 +156,12 @@ export class ChatwootProcessor implements OnModuleInit {
     if (!created) return 'IGNORED';
 
     // Lead: el de la persona, o el del código de referencia (une comentario/TikTok con WhatsApp).
+    // Lead: el del código de referencia (une comentario de FB/IG/TikTok con este chat) o el de la persona.
     let lead: Lead;
     let leadCreated = false;
-    const ref = incoming ? findRefCode(content) : null;
-    const refLead = ref ? await this.prisma.lead.findUnique({ where: { refCode: ref } }) : null;
-    const open = await this.core.findOpenLead(identity.id);
-
-    if (refLead && !open && refLead.identityId !== identity.id) {
-      lead = await this.prisma.lead.update({
-        where: { id: refLead.id },
-        // El teléfono (WhatsApp) es la identidad más estable: el lead pasa a ella.
-        data: { identityId: identity.id, ...(identity.clientId && !refLead.clientId ? { clientId: identity.clientId } : {}) },
-      });
-      await this.core.addEvent(lead.id, 'enlace_ref', { ref, canal: channel }, 'sistema');
+    const linked = incoming ? await this.core.linkByRefCode(identity, findRefCode(content), channel) : null;
+    if (linked) {
+      lead = linked;
     } else {
       const ensured = await this.core.ensureLead({
         identity,
@@ -179,16 +172,6 @@ export class ChatwootProcessor implements OnModuleInit {
       });
       lead = ensured.lead;
       leadCreated = ensured.created;
-      if (refLead && refLead.id !== lead.id) {
-        await this.prisma.lead.update({
-          where: { id: lead.id },
-          data: {
-            propertyId: lead.propertyId ?? refLead.propertyId,
-            socialPostId: lead.socialPostId ?? refLead.socialPostId,
-          },
-        });
-        await this.core.addEvent(lead.id, 'enlace_ref', { ref, leadOrigen: refLead.id }, 'sistema');
-      }
     }
 
     const leadUpdate: Prisma.LeadUpdateInput = { lastMessageAt: sentAt, chatwootConversationId: data.conversation.id };

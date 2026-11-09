@@ -47,3 +47,24 @@ describe('DM de comentarios (solo texto)', () => {
     expect(dm).toContain('¿Cuál te interesa?');
   });
 });
+
+import { renderTiktokReply, validateTiktokReply } from './comment-dm';
+
+describe('Respuestas de TikTok (solo públicas)', () => {
+  it('exigen {ref_code} y no admiten enlaces', () => {
+    expect(validateTiktokReply('Escríbenos al WhatsApp del perfil con el código {ref_code}')).toBeNull();
+    expect(validateTiktokReply('Escríbenos al WhatsApp del perfil')).toMatch(/\{ref_code\}/);
+    expect(validateTiktokReply('Escríbenos a wa.me/593999 con {ref_code}')).toMatch(/no pueden tener enlaces/);
+    expect(validateTiktokReply('Mira https://x.com {ref_code}')).toMatch(/no pueden tener enlaces/);
+    expect(validateTiktokReply('Hola {nombre} {ref_code}')).toMatch(/\{nombre\}/);
+    expect(validateTiktokReply('x'.repeat(150) + ' {ref_code}')).toMatch(/muy larga/);
+    expect(validateTiktokReply('¡Hola, {usuario}! ' + 'x'.repeat(120) + ' {ref_code}')).toMatch(/muy larga/);
+  });
+
+  it('arma la respuesta con @usuario y el código, dentro de 150 caracteres', () => {
+    const r = renderTiktokReply('¡Hola, {usuario}! Escríbenos al WhatsApp del perfil con el código {ref_code}', { username: 'ana.re', refCode: 'TK-AB12C' });
+    expect(r).toBe('¡Hola, @ana.re! Escríbenos al WhatsApp del perfil con el código TK-AB12C');
+    expect(renderTiktokReply('¡Hola, {usuario}! Código {ref_code}', { username: null, refCode: 'TK-X' })).toBe('¡Hola! Código TK-X');
+    expect(renderTiktokReply('x'.repeat(300) + ' {ref_code}', { username: null, refCode: 'TK-X' }).length).toBeLessThanOrEqual(150);
+  });
+});

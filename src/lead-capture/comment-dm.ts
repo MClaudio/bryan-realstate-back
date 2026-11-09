@@ -131,3 +131,46 @@ export const pickVariant = (variants: string[] | null | undefined, fallback: str
   const pool = list.length ? list : fallback;
   return pool[Math.floor(Math.random() * pool.length)];
 };
+
+// ── TikTok: solo respuesta PÚBLICA (TikTok no permite DM a quien comenta) ─────────────────────
+
+export const TIKTOK_VARIABLES = ['usuario', 'ref_code'] as const;
+
+export const DEFAULT_TIKTOK_REPLIES = [
+  '¡Hola, {usuario}! Te pasamos toda la información por WhatsApp: escríbenos al link del perfil con el código {ref_code}',
+  'Gracias por comentar. Escríbenos al WhatsApp del perfil con el código {ref_code} y te contamos todo.',
+];
+
+/**
+ * Las respuestas de TikTok no pueden llevar enlaces (TikTok oculta esos comentarios) y deben
+ * incluir {ref_code}: es lo que une al comentario con la conversación de WhatsApp.
+ */
+export function validateTiktokReply(template: string): string | null {
+  const withoutVars = template.replace(/\{[a-z_]+\}/g, '');
+  if (URL_LIKE.test(withoutVars) || /wa\.me/i.test(withoutVars)) {
+    return 'Las respuestas de TikTok no pueden tener enlaces (TikTok oculta esos comentarios). Indica "el link del perfil".';
+  }
+  if (!template.includes('{ref_code}')) return 'Cada respuesta de TikTok debe incluir {ref_code}.';
+  // TikTok limita el comentario a 150 caracteres: se mide con un @usuario largo (24) y el código (8),
+  // para que el recorte nunca corte el código de referencia.
+  const estimated = template
+    .replace(/\{usuario\}/g, '@' + 'u'.repeat(23))
+    .replace(/\{ref_code\}/g, 'TK-XXXXX').length;
+  if (estimated > 150) return `La respuesta es muy larga para TikTok (máximo unos ${150 - (estimated - template.length)} caracteres).`;
+  const unknown = [...template.matchAll(/\{([a-z_]+)\}/g)]
+    .map((m) => m[1])
+    .filter((v) => !(TIKTOK_VARIABLES as readonly string[]).includes(v));
+  if (unknown.length) return `Variables no permitidas en TikTok: ${[...new Set(unknown)].map((v) => `{${v}}`).join(', ')}`;
+  return null;
+}
+
+export function renderTiktokReply(template: string, input: { username: string | null; refCode: string }): string {
+  const user = input.username ? `@${input.username.replace(/^@/, '')}` : '';
+  return template
+    .replace(/\{usuario\}/g, user)
+    .replace(/\{ref_code\}/g, input.refCode)
+    .replace(/¡Hola,\s*!/g, '¡Hola!')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+    .slice(0, 150); // límite de largo de comentario en TikTok
+}

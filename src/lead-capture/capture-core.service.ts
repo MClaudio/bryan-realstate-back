@@ -140,6 +140,40 @@ export class CaptureCoreService {
     throw new Error('No se pudo generar un ref_code único para el lead.');
   }
 
+  /**
+   * Si el texto trae un código de referencia (FB-/IG-/TK-/WA-XXXXX) de otro lead, une a esta persona
+   * con ese lead (p. ej. alguien que comentó en TikTok y ahora escribe por WhatsApp).
+   * - Si la persona no tiene lead abierto: el lead del ref pasa a esta identidad (el teléfono es la
+   *   identidad más estable) y se devuelve.
+   * - Si ya tiene uno abierto: se le copian la propiedad y la publicación del ref, y se devuelve null.
+   */
+  async linkByRefCode(identity: ContactIdentity, refCode: string | null, channel: LeadChannel): Promise<Lead | null> {
+    if (!refCode) return null;
+    const refLead = await this.prisma.lead.findUnique({ where: { refCode } });
+    if (!refLead || refLead.identityId === identity.id) return null;
+    const open = await this.findOpenLead(identity.id);
+    if (!open) {
+      const lead = await this.prisma.lead.update({
+        where: { id: refLead.id },
+        data: {
+          identityId: identity.id,
+          ...(identity.clientId && !refLead.clientId ? { clientId: identity.clientId } : {}),
+        },
+      });
+      await this.addEvent(lead.id, 'enlace_ref', { ref: refCode, canal: channel }, 'sistema');
+      return lead;
+    }
+    await this.prisma.lead.update({
+      where: { id: open.id },
+      data: {
+        propertyId: open.propertyId ?? refLead.propertyId,
+        socialPostId: open.socialPostId ?? refLead.socialPostId,
+      },
+    });
+    await this.addEvent(open.id, 'enlace_ref', { ref: refCode, leadOrigen: refLead.id, canal: channel }, 'sistema');
+    return null;
+  }
+
   addEvent(leadId: string, type: string, detail: unknown, actor: string) {
     return this.prisma.leadEvent.create({
       data: {

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -18,6 +19,7 @@ import { PermissionsGuard } from '../profiles/permissions.guard';
 import { RequirePermission } from '../profiles/require-permission.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompanyFaqDto, UpdateAgentSettingsDto, UpdateCompanyFaqDto } from './dto/agent-settings.dto';
+import { validateDmTemplate, validateTiktokReply } from '../lead-capture/comment-dm';
 
 /** Configuración → Agente IA: ajustes, información de la empresa (FAQ) y auditoría de respuestas. */
 @Controller('agent-settings')
@@ -43,6 +45,12 @@ export class AgentSettingsController {
   @Patch()
   @RequirePermission('configuration', 'edit')
   async update(@Body() dto: UpdateAgentSettingsDto) {
+    for (const v of dto.tiktokReplyVariants ?? []) {
+      const error = validateTiktokReply(v);
+      if (error) throw new BadRequestException(`${error} ("${v.slice(0, 60)}")`);
+    }
+    const dmError = validateDmTemplate(dto.defaultDmTemplate);
+    if (dmError) throw new BadRequestException(dmError);
     const row = await this.settingsRow();
     const { nonWorkingDays, ...rest } = dto;
     return this.prisma.leadCaptureSettings.update({
