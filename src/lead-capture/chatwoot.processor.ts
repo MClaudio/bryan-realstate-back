@@ -21,6 +21,7 @@ import { CaptureCoreService } from './capture-core.service';
 import { ClientFlowService } from './client-flow.service';
 import { ContactGuardService } from './contact-guard.service';
 import { KeywordMatcherService } from './keyword-matcher.service';
+import { OutreachRepliesService } from './outreach-replies.service';
 import { WhatsappLinesService } from './whatsapp-lines.service';
 import type { ChatwootEventData } from './dto/chatwoot.dto';
 import { toE164 } from './utils/phone';
@@ -56,6 +57,7 @@ export class ChatwootProcessor implements OnModuleInit {
     private readonly clientFlow: ClientFlowService,
     private readonly n8n: N8nClientService,
     private readonly alertReplies: AlertRepliesService,
+    private readonly outreachReplies: OutreachRepliesService,
   ) {}
 
   onModuleInit(): void {
@@ -203,7 +205,11 @@ export class ChatwootProcessor implements OnModuleInit {
         leadCreated,
         messageId: `cw:${msg.id}`,
       });
-      if (reply) lead = await this.prisma.lead.findUniqueOrThrow({ where: { id: lead.id } });
+      // Botones del recordatorio de visita o del seguimiento (fase 8).
+      const outreach = reply
+        ? null
+        : await this.outreachReplies.onIncoming({ phone: identityRef.externalId, content, lead, messageId: `cw:${msg.id}` });
+      if (reply || outreach) lead = await this.prisma.lead.findUniqueOrThrow({ where: { id: lead.id } });
     }
 
     conversation = await this.prisma.conversation.update({

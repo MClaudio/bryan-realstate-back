@@ -889,6 +889,9 @@ model Lead {
   profileHash            String?         @map("profile_hash")
   /// Restricciones de contacto mientras no exista Client
   contactPreferences     Json?           @map("contact_preferences")
+  /// Seguimiento de leads fríos (BRE-43): última revisión/envío y si el cliente pidió no recibir más
+  followupSentAt         DateTime?       @map("followup_sent_at")
+  followupsStopped       Boolean         @default(false) @map("followups_stopped")
   createdAt              DateTime        @default(now()) @map("created_at")
   updatedAt              DateTime        @updatedAt @map("updated_at")
   identity               ContactIdentity @relation(fields: [identityId], references: [id], onDelete: Cascade)
@@ -976,8 +979,15 @@ model Appointment {
   endsAt          DateTime          @map("ends_at")
   googleEventId   String?           @unique @map("google_event_id")
   status          AppointmentStatus @default(AGENDADA)
+  /// "Ya resuelto" (enviado u omitido por ventana/teléfono); el detalle queda en lead_events
   reminder24hSent Boolean           @default(false) @map("reminder_24h_sent")
   reminder2hSent  Boolean           @default(false) @map("reminder_2h_sent")
+  reminder24hAt   DateTime?         @map("reminder_24h_at")
+  reminder2hAt    DateTime?         @map("reminder_2h_at")
+  reminderError   String?           @map("reminder_error")
+  /// El cliente tocó "Confirmo asistencia" / "Necesito reprogramar" en el recordatorio
+  confirmedAt     DateTime?         @map("confirmed_at")
+  rescheduleRequestedAt DateTime?   @map("reschedule_requested_at")
   /// bot | usuario
   createdBy       String            @default("bot") @map("created_by")
   createdByUserId String?           @map("created_by_user_id") @db.Uuid
@@ -1111,6 +1121,16 @@ model LeadCaptureSettings {
   alertsMinLevel      MatchLevel @default(ALTO) @map("alerts_min_level")
   alertsSendHours     Json?      @map("alerts_send_hours")
   alertsTemplateName  String?    @default("nueva_propiedad_interes") @map("alerts_template_name")
+  /// Recordatorios de visitas (BRE-40): plantilla de utilidad aprobada en Meta
+  remindersEnabled    Boolean    @default(false) @map("reminders_enabled")
+  reminder24h         Boolean    @default(true) @map("reminder_24h")
+  reminder2h          Boolean    @default(true) @map("reminder_2h")
+  reminderTemplateName String?   @default("recordatorio_visita") @map("reminder_template_name")
+  /// Seguimiento de leads fríos (BRE-43): plantilla de marketing aprobada en Meta
+  followupsEnabled    Boolean    @default(false) @map("followups_enabled")
+  followupAfterDays   Int        @default(3) @map("followup_after_days")
+  followupMax         Int        @default(2) @map("followup_max")
+  followupTemplateName String?   @default("seguimiento_interes") @map("followup_template_name")
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 

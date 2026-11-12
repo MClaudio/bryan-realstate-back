@@ -10,6 +10,7 @@ import { ContactGuardService } from './contact-guard.service';
 import { EvolutionProcessor } from './evolution.processor';
 import { KeywordMatcherService } from './keyword-matcher.service';
 import { LeadCaptureInternalController } from './lead-capture-internal.controller';
+import { OutreachRepliesService } from './outreach-replies.service';
 import { WhatsappLinesController } from './whatsapp-lines.controller';
 import { WhatsappLinesService } from './whatsapp-lines.service';
 
@@ -26,6 +27,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
     EvolutionProcessor,
     ChatwootProcessor,
     AlertRepliesService,
+    OutreachRepliesService,
     CommentProcessor,
   ],
   exports: [

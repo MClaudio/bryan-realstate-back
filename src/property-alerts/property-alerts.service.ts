@@ -31,6 +31,7 @@ import { PropertyAlertMessageAiService } from '../ai/property-alert-message-ai.s
 import { RecommendationsQueueService } from '../recommendations/recommendations-queue.service';
 import { ContactGuardService } from '../lead-capture/contact-guard.service';
 import { toE164 } from '../lead-capture/utils/phone';
+import { whatsappQualityIsPoor } from '../lead-capture/utils/wa-quality';
 import type { ContactPreferences } from '../agent/client-profile';
 import type { WeeklySchedule } from '../lead-capture/utils/schedule';
 import { nextAllowedSlot } from './alert-schedule';
@@ -57,7 +58,6 @@ const ACTIVE: PropertyAlertStatus[] = [
   PropertyAlertStatus.DECLINED,
 ];
 const LEVEL_ORDER: Record<MatchLevel, number> = { ALTO: 0, MEDIO: 1, BAJO: 2 };
-const POOR_QUALITY = ['RED', 'YELLOW', 'LOW', 'MEDIUM', 'FLAGGED'];
 
 const PROPERTY_SELECT = {
   id: true,
@@ -499,10 +499,8 @@ export class PropertyAlertsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async qualityIsPoor(): Promise<boolean> {
-    const st = await this.prisma.integrationStatus.findUnique({ where: { source: 'META' } });
-    const q = String((st?.meta as Record<string, unknown> | null)?.whatsappQuality ?? '').toUpperCase();
-    return POOR_QUALITY.includes(q);
+  private qualityIsPoor(): Promise<boolean> {
+    return whatsappQualityIsPoor(this.prisma);
   }
 
   private async warnQualityOnce() {

@@ -28,6 +28,7 @@ import { AgentModule } from './agent/agent.module';
 import { SocialPostsModule } from './social-posts/social-posts.module';
 import { LeadsModule } from './leads/leads.module';
 import { PropertyAlertsModule } from './property-alerts/property-alerts.module';
+import { OutreachModule } from './outreach/outreach.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { PropertyAlertsModule } from './property-alerts/property-alerts.module';
     SocialPostsModule,
     LeadsModule,
     PropertyAlertsModule,
+    OutreachModule,
     ProfilesModule,
     UsersModule,
     AuthModule,

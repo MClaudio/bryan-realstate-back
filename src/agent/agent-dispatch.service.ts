@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  AppointmentStatus,
   IdentityKind,
   LeadChannel,
   MessageDirection,
@@ -24,6 +25,7 @@ import { AgentToolsService } from './agent-tools.service';
 import { signConversationToken } from './conversation-token';
 import { ClientProfile, ContactPreferences, preferencesSummary, renderProfile } from './client-profile';
 import { allowedHosts } from './allowed-hosts';
+import { whenLabel } from '../outreach/outreach-rules';
 
 const QUEUE = 'agent-dispatch';
 /** Espera para agrupar ráfagas ("hola" / "info" / "del terreno" → una sola respuesta). */
@@ -135,6 +137,24 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
 
     const settings = await this.prisma.leadCaptureSettings.findFirst();
     const property = lead.property?.code ? await this.tools.propertyDetail(lead.property.code) : null;
+    const now = new Date();
+    const [upcoming, template] = await Promise.all([
+      this.prisma.appointment.findFirst({
+        where: {
+          leadId: lead.id,
+          status: { in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA] },
+          startsAt: { gt: new Date(now.getTime() - 3600_000) },
+        },
+        orderBy: { startsAt: 'asc' },
+        include: { property: { select: { code: true } } },
+      }),
+      // Plantilla enviada fuera de Chatwoot (recordatorio o seguimiento): no aparece en el historial.
+      this.prisma.leadEvent.findFirst({
+        where: { leadId: lead.id, type: { in: ['recordatorio', 'seguimiento'] }, createdAt: { gte: new Date(now.getTime() - 7 * 86400_000) } },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    const templateDetail = (template?.detail ?? null) as { ok?: boolean; texto?: string; botones?: string[] } | null;
     const prefs = (lead.client?.contactPreferences ?? lead.contactPreferences) as ContactPreferences | null;
     const isEvolution = conversation.lineCode === WhatsappLineCode.ADMIN || conversation.lineCode === WhatsappLineCode.ASESOR;
 
@@ -167,6 +187,19 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         hasClient: !!lead.clientId,
       },
       propertyOfInterest: property && 'encontrada' in property && property.encontrada ? property : null,
+      upcomingAppointment: upcoming
+        ? {
+            when: whenLabel(upcoming.startsAt, now),
+            startsAt: upcoming.startsAt,
+            propertyCode: upcoming.property?.code ?? null,
+            confirmed: upcoming.status === AppointmentStatus.CONFIRMADA,
+            rescheduleRequested: !!upcoming.rescheduleRequestedAt,
+          }
+        : null,
+      recentTemplate:
+        template && templateDetail?.ok && templateDetail.texto
+          ? { kind: template.type, text: templateDetail.texto, buttons: templateDetail.botones ?? [], sentAt: template.createdAt }
+          : null,
       pendingMessages: pending.map((m) => ({ id: m.id, text: m.content ?? '', sentAt: m.sentAt })),
       history: history.map((m) => ({
         id: m.id,

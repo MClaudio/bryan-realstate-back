@@ -383,6 +383,12 @@ export class AgentToolsService {
     const endsAt = new Date(input.endsAt);
     if (!(startsAt < endsAt)) throw new BadRequestException('Rango de cita inválido');
 
+    // Si el mismo evento cambia de hora, los recordatorios se vuelven a programar.
+    const previous = await this.prisma.appointment.findUnique({
+      where: { googleEventId: input.googleEventId },
+      select: { startsAt: true },
+    });
+    const moved = !!previous && previous.startsAt.getTime() !== startsAt.getTime();
     const appointment = await this.prisma.appointment.upsert({
       where: { googleEventId: input.googleEventId },
       create: {
@@ -395,7 +401,22 @@ export class AgentToolsService {
         status: AppointmentStatus.AGENDADA,
         createdBy: 'bot',
       },
-      update: { startsAt, endsAt },
+      update: {
+        startsAt,
+        endsAt,
+        ...(moved
+          ? {
+              reminder24hSent: false,
+              reminder2hSent: false,
+              reminder24hAt: null,
+              reminder2hAt: null,
+              reminderError: null,
+              confirmedAt: null,
+              rescheduleRequestedAt: null,
+              status: AppointmentStatus.AGENDADA,
+            }
+          : {}),
+      },
     });
     await this.prisma.lead.update({
       where: { id: lead.id },

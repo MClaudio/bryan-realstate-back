@@ -17,6 +17,9 @@ import {
   ValidateIf,
 } from 'class-validator';
 
+/** Nombre de plantilla de WhatsApp tal como está en Meta. */
+const TEMPLATE_NAME = /^[a-z0-9_]{1,80}$/;
+
 /** Configuración funcional de la captación y del agente (sin secretos). */
 export class UpdateAgentSettingsDto {
   @IsOptional() @IsBoolean() botEnabled?: boolean;
@@ -45,6 +48,14 @@ export class UpdateAgentSettingsDto {
   @IsOptional() @IsEnum(MatchLevel) alertsMinLevel?: MatchLevel;
   @IsOptional() @IsObject() alertsSendHours?: Record<string, [string, string][]>;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(80) alertsTemplateName?: string | null;
+  @IsOptional() @IsBoolean() remindersEnabled?: boolean;
+  @IsOptional() @IsBoolean() reminder24h?: boolean;
+  @IsOptional() @IsBoolean() reminder2h?: boolean;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(TEMPLATE_NAME, { message: 'Nombre de plantilla inválido (minúsculas, números y _)' }) reminderTemplateName?: string | null;
+  @IsOptional() @IsBoolean() followupsEnabled?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(30) followupAfterDays?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(5) followupMax?: number;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(TEMPLATE_NAME, { message: 'Nombre de plantilla inválido (minúsculas, números y _)' }) followupTemplateName?: string | null;
 }
 
 export const FAQ_TOPICS = ['oficina', 'ubicacion', 'zonas', 'pagos', 'proceso_compra', 'visitas', 'otros'] as const;
