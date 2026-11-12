@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException, BadRequestException, NotFoundException } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -8,15 +9,50 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import * as crypto from 'crypto';
+import { ProfilesService } from '../profiles/profiles.service';
 
 @Injectable()
 export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
+    private configService: ConfigService,
     private emailService: EmailService,
     private prisma: PrismaService,
+    private profilesService: ProfilesService,
   ) {}
+
+  private signAccessToken(payload: { username: string; sub: string; type: string }) {
+    return this.jwtService.sign(payload);
+  }
+
+  private signRefreshToken(payload: { username: string; sub: string; type: string }) {
+    const refreshSecret =
+      this.configService.get<string>('JWT_REFRESH_SECRET') ||
+      this.configService.get<string>('JWT_SECRET') ||
+      'defaultSecret';
+
+    const expiresIn = (this.configService.get<string>('JWT_REFRESH_EXPIRATION') || '7d') as any;
+
+    return this.jwtService.sign(payload, { secret: refreshSecret, expiresIn });
+  }
+
+  private verifyRefreshToken(refreshToken: string) {
+    const refreshSecret =
+      this.configService.get<string>('JWT_REFRESH_SECRET') ||
+      this.configService.get<string>('JWT_SECRET') ||
+      'defaultSecret';
+
+    try {
+      return this.jwtService.verify(refreshToken, { secret: refreshSecret }) as {
+        username: string;
+        sub: string;
+        type: string;
+      };
+    } catch {
+      throw new UnauthorizedException('Refresh token inválido o expirado');
+    }
+  }
 
   async validateUser(username: string, pass: string): Promise<any> {
     const user = await this.usersService.findByUsername(username);
@@ -34,6 +70,10 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
+    if (user.isActive === false) {
+      throw new UnauthorizedException('Tu cuenta está desactivada. Contacta al administrador.');
+    }
+
     const payload = { 
       username: user.username, 
       sub: user.id, 
@@ -41,9 +81,50 @@ export class AuthService {
     };
 
     return {
-      access_token: this.jwtService.sign(payload),
-      user,
+      access_token: this.signAccessToken(payload),
+      refresh_token: this.signRefreshToken(payload),
+      user: this.stripSensitive(user),
+      profile: await this.profilesService.getUserProfile(user.id),
+      modules: this.profilesService.getModules(),
       first_login: !user.hasChangedDefaultPassword
+    };
+  }
+
+  private stripSensitive<T extends Record<string, any>>(user: T) {
+    const { resetPasswordToken, resetPasswordExpires, ...safe } = user;
+    return safe;
+  }
+
+  /** Usuario + perfil actuales (el frontend refresca permisos con esto). */
+  async me(userId: string) {
+    const user = await this.usersService.findOne(userId);
+    if ((user as any).isActive === false) {
+      throw new UnauthorizedException('Tu cuenta está desactivada. Contacta al administrador.');
+    }
+    return {
+      user: this.stripSensitive(user as any),
+      profile: await this.profilesService.getUserProfile(userId),
+      modules: this.profilesService.getModules(),
+    };
+  }
+
+  async refresh(refreshToken: string) {
+    const payload = this.verifyRefreshToken(refreshToken);
+
+    const user = await this.usersService.findOne(payload.sub);
+    if ((user as any)?.isActive === false) {
+      throw new UnauthorizedException('Tu cuenta está desactivada. Contacta al administrador.');
+    }
+
+    const newPayload = {
+      username: payload.username,
+      sub: payload.sub,
+      type: payload.type,
+    };
+
+    return {
+      access_token: this.signAccessToken(newPayload),
+      refresh_token: this.signRefreshToken(newPayload),
     };
   }
 

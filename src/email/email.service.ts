@@ -12,25 +12,50 @@ export class EmailService {
 
   constructor(private configService: ConfigService) {
     const host = this.configService.get<string>('MAIL_HOST');
-    const port = this.configService.get<number>('MAIL_PORT');
+    const port = parseInt(this.configService.get<string>('MAIL_PORT') || '587', 10);
     const user = this.configService.get<string>('MAIL_USER');
     const pass = this.configService.get<string>('MAIL_PASSWORD');
     
     this.fromEmail = this.configService.get<string>('MAIL_FROM') || user || 'noreply@bryanrealstate.com';
     this.fromName = this.configService.get<string>('MAIL_FROM_NAME') || 'Bryan RealState';
 
+    const parseBoolean = (value: string | undefined) => {
+      if (!value) return undefined;
+      const normalized = value.trim().toLowerCase();
+      if (['true', '1', 'yes', 'y', 'on'].includes(normalized)) return true;
+      if (['false', '0', 'no', 'n', 'off'].includes(normalized)) return false;
+      return undefined;
+    };
+
     // Si no hay configuración SMTP, usar ethereal para desarrollo
     if (!host || !port || !user || !pass) {
       this.logger.warn('No SMTP configuration found. Emails will be logged to console.');
       this.transporter = null as any;
     } else {
+      const configuredSecure = parseBoolean(this.configService.get<string>('MAIL_SECURE'));
+      const configuredRequireTls = parseBoolean(this.configService.get<string>('MAIL_REQUIRE_TLS'));
+      const configuredIgnoreTls = parseBoolean(this.configService.get<string>('MAIL_IGNORE_TLS'));
+      const configuredRejectUnauthorized = parseBoolean(
+        this.configService.get<string>('MAIL_TLS_REJECT_UNAUTHORIZED'),
+      );
+
+      const secure = configuredSecure ?? port === 465;
+      const requireTLS = configuredRequireTls ?? false;
+      const ignoreTLS = configuredIgnoreTls ?? false;
+      const rejectUnauthorized = configuredRejectUnauthorized ?? true;
+
       this.transporter = nodemailer.createTransport({
         host,
         port,
-        secure: port === 465,
+        secure,
+        requireTLS,
+        ignoreTLS,
         auth: {
           user,
           pass,
+        },
+        tls: {
+          rejectUnauthorized,
         },
       });
 
@@ -44,8 +69,19 @@ export class EmailService {
     }
   }
 
+  private getFrontendBaseUrl(): string {
+    const explicit =
+      this.configService.get<string>('FRONT_URL') ||
+      this.configService.get<string>('FRONTEND_URL') ||
+      '';
+    const fallback = 'http://localhost:5173';
+    const raw = (explicit.trim().length > 0 ? explicit : fallback).trim();
+    return raw.replace(/\/+$/, '');
+  }
+
   async sendResetPasswordEmail(to: string, resetToken: string, userName: string): Promise<void> {
-    const resetUrl = `${this.configService.get<string>('FRONTEND_URL') || 'http://localhost:5173'}/reset-password?token=${resetToken}`;
+    const baseUrl = this.getFrontendBaseUrl();
+    const resetUrl = `${baseUrl}/admin/reset-password?token=${resetToken}`;
     
     const subject = 'Recuperación de Contraseña - Bryan RealState';
     const html = this.getResetPasswordTemplate(userName, resetUrl);

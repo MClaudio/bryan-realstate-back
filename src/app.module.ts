@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
+import { ProfilesModule } from './profiles/profiles.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
 import { PropertiesModule } from './properties/properties.module';
@@ -10,12 +12,20 @@ import { ConfigurationsModule } from './configurations/configurations.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ProcessesModule } from './processes/processes.module';
 import { PropertyInterestsModule } from './property-interests/property-interests.module';
+import { PropertyChecklistModule } from './property-checklist/property-checklist.module';
+import { SaleProcessesModule } from './sale-processes/sale-processes.module';
 import { BlacklistModule } from './blacklist/blacklist.module';
+import { GoogleContactsModule } from './google-contacts/google-contacts.module';
+import { SyncContactsModule } from './sync-contacts/sync-contacts.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { RecommendationsModule } from './recommendations/recommendations.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     PrismaModule,
+    ProfilesModule,
     UsersModule,
     AuthModule,
     ClientsModule,
@@ -25,7 +35,13 @@ import { BlacklistModule } from './blacklist/blacklist.module';
     DashboardModule,
     ProcessesModule,
     PropertyInterestsModule,
+    PropertyChecklistModule,
+    SaleProcessesModule,
     BlacklistModule,
+    GoogleContactsModule,
+    SyncContactsModule,
+    NotificationsModule,
+    RecommendationsModule,
   ],
   controllers: [],
   providers: [],

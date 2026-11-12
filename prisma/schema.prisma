@@ -1,7 +1,5 @@
 generator client {
-  provider   = "prisma-client-js"
-
-  engineType = "library"
+  provider = "prisma-client-js"
 }
 
 datasource db {
@@ -9,93 +7,153 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid()) @db.Uuid
-  firstName String   @map("first_name")
-  lastName  String   @map("last_name")
-  username  String   @unique
-  email     String   @unique
-  password  String   @map("password_hash")
-  phone     String?
-  address   String?
-  ruc       String   @unique
-  type      UserType
-  hasChangedDefaultPassword Boolean @default(false) @map("has_changed_default_password")
-  resetPasswordToken String? @map("reset_password_token")
-  resetPasswordExpires DateTime? @map("reset_password_expires")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id                        String    @id @default(uuid()) @db.Uuid
+  firstName                 String    @map("first_name")
+  lastName                  String    @map("last_name")
+  username                  String    @unique
+  email                     String    @unique
+  password                  String    @map("password_hash")
+  phone                     String?
+  address                   String?
+  ruc                       String    @unique
+  type                      UserType
+  profileId                 String?   @map("profile_id") @db.Uuid
+  hasChangedDefaultPassword Boolean   @default(false) @map("has_changed_default_password")
+  isActive                  Boolean   @default(true) @map("is_active")
+  resetPasswordToken        String?   @map("reset_password_token")
+  resetPasswordExpires      DateTime? @map("reset_password_expires")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
 
-  clients    Client[]
-  properties Property[]
+  clients                Client[]
+  properties             Property[]
+  notifications          Notification[]
+  checkedChecklistItems  PropertyChecklistItem[]
+  completedSaleStages    SaleProcessStage[]
+  recommendationFeedback RecommendationFeedback[]
+  profile                Profile?                 @relation(fields: [profileId], references: [id])
 
   @@map("users")
 }
 
+/// Perfil = grupo de acceso. permissions: { [moduleKey]: { access, create, edit, view, print, download } }
+model Profile {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(false) @map("is_system")
+  isActive    Boolean  @default(true) @map("is_active")
+  permissions Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users User[]
+
+  @@map("profiles")
+}
+
+enum NotificationActionType {
+  NAVIGATE
+  OPEN_MODAL
+}
+
 model Client {
-  id        String    @id @default(uuid()) @db.Uuid
-  firstName String    @map("first_name")
-  lastName  String    @map("last_name")
-  email     String?
-  password  String?   @map("password_hash")
-  phone     String
-  address   String?
-  ruc       String?
-  birthDate DateTime? @map("birth_date") @db.Date
-  userId    String?   @map("user_id") @db.Uuid
-  lastLogin Boolean   @default(false) @map("last_login")
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
-  user      User?     @relation(fields: [userId], references: [id])
-  interests PropertyInterest[]
-  negotiatedProperties Property[]
+  id                     String                   @id @default(uuid()) @db.Uuid
+  firstName              String                   @map("first_name")
+  lastName               String                   @map("last_name")
+  email                  String?
+  password               String?                  @map("password_hash")
+  phone                  String
+  address                String?
+  ruc                    String?
+  birthDate              DateTime?                @map("birth_date") @db.Date
+  googleContactId        String?                  @unique @map("google_contact_id")
+  googleSyncedAt         DateTime?                @map("google_synced_at")
+  userId                 String?                  @map("user_id") @db.Uuid
+  lastLogin              Boolean                  @default(false) @map("last_login")
+  notes                  String?                  @map("notes")
+  interestDescription    String?                  @map("interest_description")
+  /// Lo mantiene un trigger de Postgres: cambia solo cuando cambian interest_description o notes.
+  interestUpdatedAt      DateTime?                @map("interest_updated_at")
+  createdAt              DateTime                 @default(now()) @map("created_at")
+  updatedAt              DateTime                 @updatedAt @map("updated_at")
+  user                   User?                    @relation(fields: [userId], references: [id])
+  interests              PropertyInterest[]
+  recommendationFeedback RecommendationFeedback[]
+  negotiatedProperties   Property[]
+  criteria               ClientCriteria?
+  matches                PropertyMatch[]
 
   @@map("clients")
 }
 
+model City {
+  id         String     @id @default(uuid()) @db.Uuid
+  name       String     @unique
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+  properties Property[]
+
+  @@map("cities")
+}
+
 model Property {
-  id                String         @id @default(uuid()) @db.Uuid
-  code              String
-  address           String
-  locationUrl       String         @map("location_url")
-  constructionArea  Decimal        @map("construction_area") @db.Decimal(10, 2)
-  landArea          Decimal        @map("land_area") @db.Decimal(10, 2)
-  hasBasicServices  Boolean        @default(false) @map("has_basic_services")
-  basicServices     Json           @map("basic_services")
-  features          String?
-  propertyType      PropertyType   @map("property_type")
-  constructionYears Int?           @map("construction_years")
-  latitude          Decimal        @db.Decimal(10, 8)
-  longitude         Decimal        @db.Decimal(11, 8)
-  topography        Topography
-  zone              Zone
-  cityTime          Int?           @map("city_time")
-  observations      String?
-  status            PropertyStatus @default(Nuevo)
-  advisorId         String         @map("advisor_id") @db.Uuid
-  owner             String?
-  price             Decimal        @db.Decimal(12, 2)
-  maxPrice          Decimal?       @map("max_price") @db.Decimal(12, 2)
-  minPrice          Decimal        @map("min_price") @db.Decimal(12, 2)
-  commission        Decimal        @db.Decimal(5, 2)
-  salePrice         Decimal?       @map("sale_price") @db.Decimal(12, 2)
-  isPublic          Boolean        @default(true) @map("is_public")
-  facebookUrl       String?        @map("facebook_url")
-  tiktokUrl         String?        @map("tiktok_url")
-  instagramUrl      String?        @map("instagram_url")
-  youtubeUrl        String?        @map("youtube_url")
-  createdAt         DateTime       @default(now()) @map("created_at")
-  updatedAt         DateTime       @updatedAt @map("updated_at")
-  deletedAt         DateTime?      @map("deleted_at")
-  isActive              Boolean        @default(true) @map("is_active")
-  isFeatured            Boolean        @default(false) @map("is_featured")
-  negotiationClientId   String?        @map("negotiation_client_id") @db.Uuid
-  advisor               User           @relation(fields: [advisorId], references: [id])
-  negotiationClient     Client?        @relation(fields: [negotiationClientId], references: [id])
-  files                 PropertyFile[]
-  processes             Process[]
-  interests             PropertyInterest[]
+  id                     String                   @id @default(uuid()) @db.Uuid
+  code                   String
+  address                String
+  cityId                 String?                  @map("city_id") @db.Uuid
+  referenceSector        String?                  @map("reference_sector")
+  locationUrl            String                   @map("location_url")
+  constructionArea       Decimal                  @map("construction_area") @db.Decimal(10, 2)
+  landArea               Decimal                  @map("land_area") @db.Decimal(10, 2)
+  hasBasicServices       Boolean                  @default(false) @map("has_basic_services")
+  basicServices          Json                     @map("basic_services")
+  features               String?
+  propertyType           PropertyType             @map("property_type")
+  constructionYears      Int?                     @map("construction_years")
+  latitude               Decimal                  @db.Decimal(10, 8)
+  longitude              Decimal                  @db.Decimal(11, 8)
+  topography             Topography
+  zone                   Zone
+  cityTime               Int?                     @map("city_time")
+  observations           String?
+  publicShortDescription String?                  @map("public_short_description")
+  publicLongDescription  String?                  @map("public_long_description")
+  /// Huella de los datos enviados a la IA de recomendaciones y fecha de la última ejecución exitosa.
+  recommendationHash     String?                  @map("recommendation_hash")
+  recommendationRunAt    DateTime?                @map("recommendation_run_at")
+  status                 PropertyStatus           @default(Validacion)
+  advisorId              String                   @map("advisor_id") @db.Uuid
+  owner                  String?
+  price                  Decimal                  @db.Decimal(12, 2)
+  maxPrice               Decimal?                 @map("max_price") @db.Decimal(12, 2)
+  minPrice               Decimal                  @map("min_price") @db.Decimal(12, 2)
+  commission             Decimal                  @db.Decimal(5, 2)
+  salePrice              Decimal?                 @map("sale_price") @db.Decimal(12, 2)
+  isPublic               Boolean                  @default(true) @map("is_public")
+  facebookUrl            String?                  @map("facebook_url")
+  tiktokUrl              String?                  @map("tiktok_url")
+  instagramUrl           String?                  @map("instagram_url")
+  youtubeUrl             String?                  @map("youtube_url")
+  createdAt              DateTime                 @default(now()) @map("created_at")
+  updatedAt              DateTime                 @updatedAt @map("updated_at")
+  deletedAt              DateTime?                @map("deleted_at")
+  isActive               Boolean                  @default(true) @map("is_active")
+  isFeatured             Boolean                  @default(false) @map("is_featured")
+  negotiationClientId    String?                  @map("negotiation_client_id") @db.Uuid
+  city                   City?                    @relation(fields: [cityId], references: [id])
+  advisor                User                     @relation(fields: [advisorId], references: [id])
+  negotiationClient      Client?                  @relation(fields: [negotiationClientId], references: [id])
+  files                  PropertyFile[]
+  processes              Process[]
+  interests              PropertyInterest[]
+  recommendationFeedback RecommendationFeedback[]
+  checklistItems         PropertyChecklistItem[]
+  saleProcess            SaleProcess?
+  matches                PropertyMatch[]
 
   @@index([code])
+  @@index([cityId])
   @@map("properties")
 }
 
@@ -138,6 +196,7 @@ model PropertyFile {
   propertyId String   @map("property_id") @db.Uuid
   fileId     String   @map("file_id") @db.Uuid
   fileType   FileType @map("file_type")
+  sortOrder  Int      @default(0) @map("sort_order")
   createdAt  DateTime @default(now()) @map("created_at")
   file       File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
   property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
@@ -175,6 +234,7 @@ enum Zone {
 }
 
 enum PropertyStatus {
+  Validacion  @map("Validación")
   Nuevo
   Negociacion @map("Negociación")
   Vendido
@@ -213,6 +273,74 @@ model ProcessFile {
   @@map("process_files")
 }
 
+model PropertyChecklistItem {
+  id          String      @id @default(uuid()) @db.Uuid
+  propertyId  String      @map("property_id") @db.Uuid
+  side        ProcessType
+  itemKey     String      @map("item_key")
+  checked     Boolean     @default(false)
+  checkedAt   DateTime?   @map("checked_at")
+  checkedById String?     @map("checked_by_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  property    Property    @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  checkedBy   User?       @relation(fields: [checkedById], references: [id], onDelete: SetNull)
+
+  @@unique([propertyId, side, itemKey])
+  @@map("property_checklist_items")
+}
+
+enum PaymentMethod {
+  Credito
+  Efectivo
+}
+
+enum SaleStage {
+  Sena
+  Cooperativa
+  Municipio
+  Notaria
+  Registro
+}
+
+enum RegistryStatus {
+  Ingreso
+  Devolutiva
+  Inscrita
+}
+
+model SaleProcess {
+  id            String             @id @default(uuid()) @db.Uuid
+  propertyId    String             @unique @map("property_id") @db.Uuid
+  paymentMethod PaymentMethod      @default(Credito) @map("payment_method")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  property      Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  stages        SaleProcessStage[]
+
+  @@map("sale_processes")
+}
+
+model SaleProcessStage {
+  id             String          @id @default(uuid()) @db.Uuid
+  saleProcessId  String          @map("sale_process_id") @db.Uuid
+  stage          SaleStage
+  completed      Boolean         @default(false)
+  completedAt    DateTime?       @map("completed_at")
+  completedById  String?         @map("completed_by_id") @db.Uuid
+  observation    String?
+  totalValue     Decimal?        @map("total_value") @db.Decimal(12, 2)
+  depositAmount  Decimal?        @map("deposit_amount") @db.Decimal(12, 2)
+  registryStatus RegistryStatus? @map("registry_status")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  saleProcess    SaleProcess     @relation(fields: [saleProcessId], references: [id], onDelete: Cascade)
+  completedBy    User?           @relation(fields: [completedById], references: [id], onDelete: SetNull)
+
+  @@unique([saleProcessId, stage])
+  @@map("sale_process_stages")
+}
+
 enum ProcessType {
   Comprador
   Vendedor
@@ -230,6 +358,51 @@ model Blacklist {
   @@map("blacklist")
 }
 
+/// Calificación del equipo a una recomendación de la IA. Histórico de solo agregar:
+/// al cambiar o quitar una calificación, la anterior se marca con deletedAt (eliminado lógico).
+model RecommendationFeedback {
+  id              String          @id @default(uuid()) @db.Uuid
+  propertyId      String          @map("property_id") @db.Uuid
+  clientId        String          @map("client_id") @db.Uuid
+  userId          String?         @map("user_id") @db.Uuid
+  rating          FeedbackRating
+  reason          FeedbackReason?
+  comment         String?
+  /// Snapshot de lo que la IA recomendó y con qué datos
+  interestLevel   InterestLevel?  @map("interest_level")
+  aiReason        String?         @map("ai_reason")
+  clientInterest  String?         @map("client_interest")
+  propertySummary Json?           @map("property_summary")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  deletedAt       DateTime?       @map("deleted_at")
+  property        Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  client          Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, clientId, deletedAt])
+  @@index([rating, deletedAt, createdAt])
+  @@map("recommendation_feedback")
+}
+
+enum FeedbackRating {
+  like
+  dislike
+}
+
+enum FeedbackReason {
+  presupuesto
+  ubicacion
+  tipo
+  tamano
+  no_busca
+  otro
+}
+
+enum InterestSource {
+  manual
+  ia
+}
+
 enum InterestLevel {
   Bajo
   Medio
@@ -238,16 +411,163 @@ enum InterestLevel {
 }
 
 model PropertyInterest {
-  id            String        @id @default(uuid()) @db.Uuid
-  propertyId    String        @map("property_id") @db.Uuid
-  clientId      String        @map("client_id") @db.Uuid
-  interestDate  DateTime      @map("interest_date") @db.Date
-  interestLevel InterestLevel @map("interest_level")
+  id            String         @id @default(uuid()) @db.Uuid
+  propertyId    String         @map("property_id") @db.Uuid
+  clientId      String         @map("client_id") @db.Uuid
+  interestDate  DateTime       @map("interest_date") @db.Date
+  interestLevel InterestLevel  @map("interest_level")
   notes         String?
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  property      Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  client        Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// manual = formulario o WhatsApp; ia = recomendación automática (el botón de IA solo reemplaza estos)
+  source        InterestSource @default(manual)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  property      Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  client        Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@map("property_interests")
+}
+
+model GoogleAuthToken {
+  id            String    @id @default(uuid()) @db.Uuid
+  provider      String    @unique @default("google")
+  accessToken   String    @map("access_token")
+  refreshToken  String?   @map("refresh_token")
+  tokenType     String?   @map("token_type")
+  scope         String?
+  expiryDate    DateTime? @map("expiry_date")
+  needsReauth   Boolean   @default(false) @map("needs_reauth")
+  lastRefreshAt DateTime? @map("last_refresh_at")
+  lastError     String?   @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@map("google_auth_tokens")
+}
+
+model ContactSyncExclusion {
+  id              String   @id @default(uuid()) @db.Uuid
+  candidateId     String?  @unique @map("candidate_id")
+  googleContactId String?  @unique @map("google_contact_id")
+  email           String?
+  phone           String?
+  reason          String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([phone])
+  @@map("contact_sync_exclusions")
+}
+
+model ContactSyncLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  direction      String
+  importedCount  Int      @default(0) @map("imported_count")
+  duplicateCount Int      @default(0) @map("duplicate_count")
+  excludedCount  Int      @default(0) @map("excluded_count")
+  invalidCount   Int      @default(0) @map("invalid_count")
+  details        Json?    @map("details")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("contact_sync_logs")
+}
+
+model Notification {
+  id         String                 @id @default(uuid()) @db.Uuid
+  userId     String                 @map("user_id") @db.Uuid
+  title      String
+  message    String
+  path       String?
+  actionType NotificationActionType @default(NAVIGATE) @map("action_type")
+  modalKey   String?                @map("modal_key")
+  entityType String?                @map("entity_type")
+  entityId   String?                @map("entity_id")
+  payload    Json?
+  isRead     Boolean                @default(false) @map("is_read")
+  readAt     DateTime?              @map("read_at")
+  createdAt  DateTime               @default(now()) @map("created_at")
+  updatedAt  DateTime               @updatedAt @map("updated_at")
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([entityType, entityId])
+  @@map("notifications")
+}
+
+enum CriteriaIntent {
+  COMPRA
+  VENDE
+  OTRO
+}
+
+enum MatchLevel {
+  ALTO
+  MEDIO
+  BAJO
+}
+
+/// Criterios estructurados de lo que busca un cliente, extraídos de interest_description + notes
+/// (primero con reglas; con IA solo si el texto es ambiguo). Vacío / null = el cliente no lo dice.
+model ClientCriteria {
+  clientId          String         @id @map("client_id") @db.Uuid
+  intent            CriteriaIntent @default(COMPRA)
+  acceptedTypes     PropertyType[] @map("accepted_types")
+  /// "busca una propiedad / inmueble": acepta cualquier tipo, nunca ALTO
+  genericType       Boolean        @default(false) @map("generic_type")
+  /// Nombres exactos de la tabla cities
+  acceptedCities    String[]       @map("accepted_cities")
+  excludedCities    String[]       @map("excluded_cities")
+  acceptedSectors   String[]       @map("accepted_sectors")
+  maxMinutesCenter  Int?           @map("max_minutes_center")
+  nearCenter        Boolean        @default(false) @map("near_center")
+  minLandM2         Decimal?       @map("min_land_m2") @db.Decimal(12, 2)
+  maxLandM2         Decimal?       @map("max_land_m2") @db.Decimal(12, 2)
+  minConstructionM2 Decimal?       @map("min_construction_m2") @db.Decimal(12, 2)
+  minBudgetUsd      Decimal?       @map("min_budget_usd") @db.Decimal(12, 2)
+  maxBudgetUsd      Decimal?       @map("max_budget_usd") @db.Decimal(12, 2)
+  topographies      Topography[]
+  zones             Zone[]
+  requiredServices  String[]       @map("required_services")
+  uses              String[]
+  /// Características puntuales pedidas: dormitorios, jardín, parqueadero, frutales…
+  wantedFeatures    String[]       @map("wanted_features")
+  /// rules | ai
+  method            String
+  extractorVersion  String         @map("extractor_version")
+  /// Huella de interest_description + notes usados en la extracción
+  sourceHash        String         @map("source_hash")
+  /// Huella de los criterios: cambia solo si cambió lo que el cliente busca
+  criteriaHash      String         @map("criteria_hash")
+  /// criteriaHash + versión de reglas con que se calcularon sus matches (null = pendiente)
+  matchedHash       String?        @map("matched_hash")
+  aiNotes           String?        @map("ai_notes")
+  extractedAt       DateTime       @default(now()) @map("extracted_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+  client            Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([intent])
+  @@map("client_criteria")
+}
+
+/// Coincidencias calculadas por reglas (sin IA) entre una propiedad y un cliente.
+model PropertyMatch {
+  propertyId      String     @map("property_id") @db.Uuid
+  clientId        String     @map("client_id") @db.Uuid
+  level           MatchLevel
+  score           Int
+  matched         String[]
+  unconfirmed     String[]
+  explanation     String
+  propertyVersion String     @map("property_version")
+  clientVersion   String     @map("client_version")
+  rulesVersion    String     @map("rules_version")
+  calculatedAt    DateTime   @default(now()) @map("calculated_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  property        Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  client          Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, clientId])
+  @@index([propertyId, score(sort: Desc)])
+  @@index([clientId, score(sort: Desc)])
+  @@map("property_matches")
 }
