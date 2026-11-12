@@ -1,15 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppointmentStatus, LeadStage, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { N8nClientService } from '../integrations/n8n/n8n-client.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { CaptureCoreService } from '../lead-capture/capture-core.service';
 
 /** Citas de visita (las crea el agente en Google Calendar; aquí se gestionan). */
 @Injectable()
 export class AppointmentsService {
+  private readonly logger = new Logger(AppointmentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
-    private readonly n8n: N8nClientService,
+    private readonly calendar: GoogleCalendarService,
     private readonly core: CaptureCoreService,
   ) {}
 
@@ -44,8 +46,10 @@ export class AppointmentsService {
     let calendarWarning: string | null = null;
 
     if (dto.status === AppointmentStatus.CANCELADA && appt.status !== AppointmentStatus.CANCELADA && appt.googleEventId) {
-      const result = await this.n8n.call('bre-cal-cancelar-evento', { googleEventId: appt.googleEventId }, 20_000);
-      if (!result.ok) {
+      try {
+        await this.calendar.deleteEvent(appt.googleEventId);
+      } catch (error) {
+        this.logger.warn(`No se pudo borrar el evento ${appt.googleEventId}: ${(error as Error).message}`);
         calendarWarning = 'La cita quedó cancelada en la plataforma, pero no se pudo borrar el evento de Google Calendar. Bórralo a mano.';
       }
     }

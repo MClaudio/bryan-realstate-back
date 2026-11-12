@@ -10,10 +10,11 @@ import { AppointmentsService } from './appointments.service';
 import { LeadReportsController } from './lead-reports.controller';
 import { LeadReportsService } from './lead-reports.service';
 import { IntegrationsController } from './integrations.controller';
+import { GoogleCalendarModule } from '../google-calendar/google-calendar.module';
 
 /** Gestión de captación: Leads, Citas, Reportes e Integraciones. */
 @Module({
-  imports: [ClientsModule, NotificationsModule, LeadCaptureModule, InternalModule],
+  imports: [ClientsModule, NotificationsModule, LeadCaptureModule, InternalModule, GoogleCalendarModule],
   controllers: [LeadsController, AppointmentsController, LeadReportsController, IntegrationsController],
   providers: [LeadsService, AppointmentsService, LeadReportsService],
 })

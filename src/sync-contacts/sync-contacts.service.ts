@@ -129,6 +129,10 @@ export class SyncContactsService implements OnModuleInit {
         return this.googleContactsService.exchangeCodeForTokens(code);
     }
 
+    disconnectGoogle() {
+        return this.googleContactsService.disconnect();
+    }
+
     async getGoogleStatus() {
         const status = await this.googleContactsService.getTokenStatus();
         const lastLog = await this.prisma.contactSyncLog.findFirst({

@@ -465,6 +465,7 @@ model GoogleAuthToken {
   refreshToken  String?   @map("refresh_token")
   tokenType     String?   @map("token_type")
   scope         String?
+  accountEmail  String?   @map("account_email")
   expiryDate    DateTime? @map("expiry_date")
   needsReauth   Boolean   @default(false) @map("needs_reauth")
   lastRefreshAt DateTime? @map("last_refresh_at")

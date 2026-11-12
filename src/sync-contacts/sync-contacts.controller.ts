@@ -23,6 +23,11 @@ export class SyncContactsController {
     return this.syncContactsService.exchangeGoogleAuthCode(payload.code);
   }
 
+  @Post('google-disconnect')
+  googleDisconnect() {
+    return this.syncContactsService.disconnectGoogle();
+  }
+
   @Get('google-status')
   googleStatus() {
     return this.syncContactsService.getGoogleStatus();
