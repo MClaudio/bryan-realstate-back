@@ -6,6 +6,7 @@ import { REDIS_CLIENT } from '../redis/redis.module';
 import { InternalAuthGuard } from '../internal/internal-auth.guard';
 import { CaptureCoreService } from '../lead-capture/capture-core.service';
 import { AgentToolsService } from './agent-tools.service';
+import { AgentCalendarService } from './agent-calendar.service';
 import type { ConversationClaims } from './conversation-token';
 import { ConversationTokenGuard } from './conversation-token.guard';
 import { allowedHosts } from './allowed-hosts';
@@ -13,6 +14,8 @@ import { validateReply } from './reply-validator';
 import {
   AlertsPreferenceDto,
   CompanyInfoDto,
+  AvailabilityDto,
+  BookAppointmentDto,
   HandoffDto,
   PropertyDetailDto,
   RegisterAppointmentDto,
@@ -38,6 +41,7 @@ const DEFAULT_FALLBACK =
 export class AgentToolsController {
   constructor(
     private readonly tools: AgentToolsService,
+    private readonly calendar: AgentCalendarService,
     private readonly prisma: PrismaService,
     private readonly core: CaptureCoreService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
@@ -77,6 +81,18 @@ export class AgentToolsController {
   @HttpCode(200)
   appointment(@Req() req: Req, @Body() dto: RegisterAppointmentDto) {
     return this.tools.registerAppointment(req.conversation, dto);
+  }
+
+  @Post('calendar/availability')
+  @HttpCode(200)
+  availability(@Req() req: Req, @Body() dto: AvailabilityDto) {
+    return this.calendar.availability(req.conversation, dto.dia);
+  }
+
+  @Post('calendar/book')
+  @HttpCode(200)
+  bookAppointment(@Req() req: Req, @Body() dto: BookAppointmentDto) {
+    return this.calendar.book(req.conversation, { inicio: dto.inicio, codigo: dto.codigo });
   }
 
   @Post('handoff')

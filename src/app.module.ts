@@ -27,6 +27,7 @@ import { LeadCaptureModule } from './lead-capture/lead-capture.module';
 import { AgentModule } from './agent/agent.module';
 import { SocialPostsModule } from './social-posts/social-posts.module';
 import { LeadsModule } from './leads/leads.module';
+import { AdvisorModule } from './advisor/advisor.module';
 import { PropertyAlertsModule } from './property-alerts/property-alerts.module';
 import { OutreachModule } from './outreach/outreach.module';
 
@@ -42,6 +43,7 @@ import { OutreachModule } from './outreach/outreach.module';
     AgentModule,
     SocialPostsModule,
     LeadsModule,
+    AdvisorModule,
     PropertyAlertsModule,
     OutreachModule,
     ProfilesModule,

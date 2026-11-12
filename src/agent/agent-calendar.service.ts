@@ -1,0 +1,258 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
+import { AgentToolsService } from './agent-tools.service';
+import type { ConversationClaims } from './conversation-token';
+
+/**
+ * Agenda de visitas para el asistente de WhatsApp.
+ * Portado desde los flujos n8n BRE-T-CAL-01 (disponibilidad) y BRE-T-CAL-02 (agendar):
+ * misma lógica de horarios, margen, anticipación y restricciones del cliente.
+ */
+
+// America/Guayaquil: UTC-5 sin horario de verano.
+const OFFSET_MIN = -5 * 60;
+const DEFAULT_HOURS: Record<string, [string, string][]> = {
+  '1': [['09:00', '17:00']],
+  '2': [['09:00', '17:00']],
+  '3': [['09:00', '17:00']],
+  '4': [['09:00', '17:00']],
+  '5': [['09:00', '17:00']],
+  '6': [['09:00', '13:00']],
+};
+
+interface ClientPrefs {
+  no_contact_until?: string;
+  allowed_days?: number[];
+  no_contact_windows?: { days?: number[]; from: string; to: string }[];
+}
+
+interface Rules {
+  hours: Record<string, [string, string][]>;
+  durMin: number;
+  marginMin: number;
+  minNoticeHours: number;
+  nonWorking: Set<string>;
+  prefs: ClientPrefs;
+}
+
+interface Busy {
+  s: number;
+  e: number;
+}
+
+const toMin = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + (m || 0);
+};
+const ecToUtc = (ymd: string, hhmm: string) =>
+  Date.parse(`${ymd}T00:00:00Z`) + (toMin(hhmm) - OFFSET_MIN) * 60000;
+const ecParts = (ms: number) => {
+  const d = new Date(ms + OFFSET_MIN * 60000);
+  return {
+    ymd: d.toISOString().slice(0, 10),
+    dow: d.getUTCDay() || 7,
+    min: d.getUTCHours() * 60 + d.getUTCMinutes(),
+  };
+};
+const fmt = (ms: number) =>
+  new Date(ms).toLocaleString('es-EC', {
+    timeZone: 'America/Guayaquil',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+/** Un horario choca si la visita, con el margen de traslado antes y después, cruza algo ocupado. */
+const clashes = (t: number, durMs: number, marginMs: number, busy: Busy[]) =>
+  busy.some((b) => t - marginMs < b.e && t + durMs + marginMs > b.s);
+
+const blockedByClient = (t: number, prefs: ClientPrefs) => {
+  const p = ecParts(t);
+  if (prefs.no_contact_until && p.ymd < prefs.no_contact_until) return true;
+  if (Array.isArray(prefs.allowed_days) && prefs.allowed_days.length && !prefs.allowed_days.includes(p.dow)) {
+    return true;
+  }
+  return (prefs.no_contact_windows ?? []).some(
+    (w) => (w.days ?? []).includes(p.dow) && p.min >= toMin(w.from) && p.min < toMin(w.to),
+  );
+};
+
+const NO_AGENDA_NOTE =
+  'La agenda no está disponible en este momento. No inventes horarios: ofrece pasar con un asesor.';
+
+type RawRules = {
+  horario_visitas: unknown;
+  duracion_min: number;
+  margen_min: number;
+  anticipacion_min_horas: number;
+  dias_no_laborables: string[];
+  restricciones_cliente: unknown;
+};
+
+@Injectable()
+export class AgentCalendarService {
+  private readonly logger = new Logger(AgentCalendarService.name);
+
+  constructor(
+    private readonly tools: AgentToolsService,
+    private readonly calendar: GoogleCalendarService,
+  ) {}
+
+  /** Hasta 3 opciones de visita en los próximos 8 días desde `dia` (o desde hoy). */
+  async availability(claims: ConversationClaims, diaInput?: string) {
+    try {
+      const check = await this.tools.bookingCheck(claims);
+      const rules = this.toRules(check.reglas_agenda);
+      const raw = String(diaInput ?? '').slice(0, 10);
+      const todayEc = new Date(Date.now() + OFFSET_MIN * 60000).toISOString().slice(0, 10);
+      const dia = /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw >= todayEc ? raw : todayEc;
+
+      const startUtc = Date.parse(`${dia}T00:00:00Z`) - OFFSET_MIN * 60000;
+      const busy = await this.busyIntervals(new Date(startUtc), new Date(startUtc + 8 * 86400000));
+
+      const durMs = rules.durMin * 60000;
+      const marginMs = rules.marginMin * 60000;
+      const minStart = Date.now() + rules.minNoticeHours * 3600000;
+      const opciones: { inicio: string; texto: string }[] = [];
+
+      for (let i = 0; i < 8 && opciones.length < 3; i++) {
+        const ymd = new Date(Date.parse(`${dia}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10);
+        const dow = new Date(`${ymd}T12:00:00Z`).getUTCDay() || 7;
+        if (rules.nonWorking.has(ymd)) continue;
+
+        let perDay = 0;
+        for (const [from, to] of rules.hours[String(dow)] ?? []) {
+          for (
+            let t = ecToUtc(ymd, from);
+            t + durMs <= ecToUtc(ymd, to) && perDay < 2 && opciones.length < 3;
+            t += 30 * 60000
+          ) {
+            if (t < minStart || blockedByClient(t, rules.prefs) || clashes(t, durMs, marginMs, busy)) continue;
+            opciones.push({ inicio: new Date(t).toISOString(), texto: fmt(t) });
+            perDay++;
+            t += 120 * 60000; // separa las opciones del mismo día
+          }
+        }
+      }
+
+      return opciones.length
+        ? { opciones, nota: 'Ofrece SOLO estas opciones, con su texto tal cual. Para agendar usa el campo inicio exacto.' }
+        : {
+            opciones: [],
+            nota: 'No hay horarios libres en los próximos días con las reglas de agenda. No inventes horarios: ofrece pasar con un asesor.',
+          };
+    } catch (error) {
+      this.logger.warn(`Disponibilidad no disponible: ${(error as Error).message}`);
+      return { opciones: [], motivo: 'agenda_no_disponible', nota: NO_AGENDA_NOTE };
+    }
+  }
+
+  /** Revalida el horario, confirma que siga libre, crea el evento y registra la cita. */
+  async book(claims: ConversationClaims, input: { inicio: string; codigo?: string }) {
+    const check = await this.tools.bookingCheck(claims);
+    if (!check.listo) {
+      return {
+        ok: false,
+        motivo: 'faltan_datos',
+        faltan: check.faltan.join(', '),
+        nota: 'Pide con amabilidad lo que falta antes de agendar.',
+      };
+    }
+
+    const rules = this.toRules(check.reglas_agenda);
+    const t = Date.parse(input.inicio);
+    const durMs = rules.durMin * 60000;
+    const marginMs = rules.marginMin * 60000;
+    const valid =
+      Number.isFinite(t) &&
+      t >= Date.now() + rules.minNoticeHours * 3600000 &&
+      !blockedByClient(t, rules.prefs);
+    if (!valid) {
+      return {
+        ok: false,
+        motivo: 'horario_no_valido',
+        nota: 'Ese horario no cumple las reglas de agenda. Vuelve a usar consultar_disponibilidad y ofrece sus opciones.',
+      };
+    }
+
+    let eventId: string;
+    let code = input.codigo || 'por confirmar';
+    try {
+      const busy = await this.busyIntervals(new Date(t - marginMs), new Date(t + durMs + marginMs));
+      if (clashes(t, durMs, marginMs, busy)) {
+        return {
+          ok: false,
+          motivo: 'horario_ocupado',
+          nota: 'Ese horario se acaba de ocupar. Discúlpate con naturalidad y vuelve a usar consultar_disponibilidad.',
+        };
+      }
+
+      const property = await this.tools.propertyDetail(input.codigo || check.propiedad_interes || '');
+      const p = 'codigo' in property ? property : null;
+      code = p?.codigo || input.codigo || 'por confirmar';
+
+      const cli = check.cliente;
+      const description = [
+        'Visita agendada por el asistente de WhatsApp.',
+        `Cliente: ${cli.nombre ?? '—'}`,
+        `Teléfono: ${cli.telefono ?? '—'}`,
+        `Correo: ${cli.correo ?? '—'}`,
+        `Propiedad: ${code}${p?.canton ? ` (${p.tipo}, ${p.canton})` : ''}`,
+        p?.ubicacion_maps ? `Ubicación: ${p.ubicacion_maps}` : null,
+        '',
+        `[tipo:Visita][propiedad:${code}]`,
+      ]
+        .filter((line): line is string => line !== null)
+        .join('\n');
+
+      const event = await this.calendar.createEvent({
+        summary: `Visita ${code} — ${cli.nombre || cli.telefono || 'Cliente'}`,
+        description,
+        location: p?.ubicacion_maps ?? undefined,
+        start: new Date(t),
+        end: new Date(t + durMs),
+      });
+      eventId = event.id;
+    } catch (error) {
+      this.logger.warn(`No se pudo agendar en Google Calendar: ${(error as Error).message}`);
+      return { ok: false, motivo: 'agenda_no_disponible', nota: NO_AGENDA_NOTE };
+    }
+
+    try {
+      await this.tools.registerAppointment(claims, {
+        googleEventId: eventId,
+        startsAt: new Date(t).toISOString(),
+        endsAt: new Date(t + durMs).toISOString(),
+        propertyCode: code === 'por confirmar' ? undefined : code,
+      });
+    } catch (error) {
+      // Sin registro en la plataforma el evento quedaría huérfano: se borra.
+      await this.calendar.deleteEvent(eventId).catch(() => undefined);
+      throw error;
+    }
+
+    return {
+      ok: true,
+      cita: { cuando: fmt(t), propiedad: code },
+      nota: 'Confirma la cita con calidez usando exactamente este día y hora. Luego usa pasar_a_vendedor con motivo "seguimiento de visita agendada".',
+    };
+  }
+
+  private toRules(raw: RawRules): Rules {
+    return {
+      hours: (raw.horario_visitas as Record<string, [string, string][]> | null) ?? DEFAULT_HOURS,
+      durMin: raw.duracion_min || 40,
+      marginMin: raw.margen_min ?? 40,
+      minNoticeHours: raw.anticipacion_min_horas ?? 2,
+      nonWorking: new Set(raw.dias_no_laborables ?? []),
+      prefs: (raw.restricciones_cliente as ClientPrefs | null) ?? {},
+    };
+  }
+
+  private async busyIntervals(timeMin: Date, timeMax: Date): Promise<Busy[]> {
+    const intervals = await this.calendar.freeBusy(timeMin, timeMax);
+    return intervals.map((b) => ({ s: Date.parse(b.start), e: Date.parse(b.end) }));
+  }
+}

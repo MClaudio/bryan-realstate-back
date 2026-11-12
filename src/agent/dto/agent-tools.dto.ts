@@ -74,6 +74,15 @@ export class HandoffDto extends AgentBaseDto {
   @IsString() @Length(3, 300) motivo!: string;
 }
 
+export class AvailabilityDto extends AgentBaseDto {
+  @IsOptional() @IsString() @MaxLength(10) dia?: string;
+}
+
+export class BookAppointmentDto extends AgentBaseDto {
+  @IsString() @Length(10, 40) inicio!: string;
+  @IsOptional() @IsString() @MaxLength(40) codigo?: string;
+}
+
 export class AlertsPreferenceDto extends AgentBaseDto {
   @IsUUID() evidenceMessageId!: string;
   @IsOptional() @IsString() @MaxLength(400) criterio?: string;
