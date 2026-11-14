@@ -65,6 +65,21 @@ describe('LeadsService.update', () => {
     await service.update('lead-1', { botPaused: false }, 'admin-1');
     expect(prisma.conversation.updateMany).toHaveBeenCalledWith({ where: { leadId: 'lead-1' }, data: { botPaused: false } });
   });
+
+  it('reactivar libera las conversaciones aunque el lead ya no estuviera pausado (un asesor respondió desde Chatwoot)', async () => {
+    const { service, prisma } = makeService({ ...baseLead, botPaused: false });
+    await service.update('lead-1', { botPaused: false }, 'admin-1');
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({ where: { leadId: 'lead-1' }, data: { botPaused: false } });
+    // el lead no cambia: ya estaba activo
+    expect(prisma.lead.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.not.objectContaining({ botPaused: expect.anything() }) }));
+  });
+
+  it('pausar solo pausa el lead y no toca las conversaciones', async () => {
+    const { service, prisma } = makeService({ ...baseLead, botPaused: false });
+    await service.update('lead-1', { botPaused: true }, 'admin-1');
+    expect(prisma.conversation.updateMany).not.toHaveBeenCalled();
+    expect(prisma.lead.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ botPaused: true }) }));
+  });
 });
 
 describe('LeadsService.convert', () => {

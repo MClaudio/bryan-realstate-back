@@ -189,11 +189,16 @@ export class LeadsService {
       data.property = dto.propertyId ? { connect: { id: dto.propertyId } } : { disconnect: true };
       await this.core.addEvent(id, 'propiedad', { a: dto.propertyId }, actor);
     }
-    if (dto.botPaused !== undefined && dto.botPaused !== lead.botPaused) {
-      data.botPaused = dto.botPaused;
-      // Reactivar el bot también lo reactiva en las conversaciones del lead.
-      if (!dto.botPaused) await this.prisma.conversation.updateMany({ where: { leadId: id }, data: { botPaused: false } });
-      await this.core.addEvent(id, dto.botPaused ? 'bot_pausado' : 'bot_reactivado', null, actor);
+    if (dto.botPaused !== undefined) {
+      if (dto.botPaused !== lead.botPaused) data.botPaused = dto.botPaused;
+      if (!dto.botPaused) {
+        // Reactivar también libera las conversaciones del lead, aunque el lead ya no estuviera pausado:
+        // lo habitual es que la pausa esté en la conversación (un asesor respondió desde Chatwoot o el celular).
+        await this.prisma.conversation.updateMany({ where: { leadId: id }, data: { botPaused: false } });
+        await this.core.addEvent(id, 'bot_reactivado', null, actor);
+      } else if (dto.botPaused !== lead.botPaused) {
+        await this.core.addEvent(id, 'bot_pausado', null, actor);
+      }
     }
     if (dto.lostReason !== undefined && !data.lostReason) data.lostReason = dto.lostReason;
     if (dto.firstName !== undefined) data.firstName = dto.firstName || null;

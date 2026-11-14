@@ -73,7 +73,15 @@ export class ChatwootProcessor implements OnModuleInit {
     if (line && line.provider === 'EVOLUTION') return this.handleMirrorInbox(line, data);
 
     const channel = this.channelOf(data.conversation.channelType, line);
-    if (!channel) return 'IGNORED';
+    if (!channel) {
+      // Sin línea asociada a la bandeja: el evento se descarta. Se avisa solo en mensajes (no en cambios de estado).
+      if (data.event === 'message_created') {
+        this.logger.warn(
+          `Chatwoot: mensaje ${data.message?.id ?? '?'} de la bandeja ${data.conversation.inboxId} ignorado: ninguna línea de WhatsApp tiene ese ID de bandeja (Configuración → Líneas de WhatsApp).`,
+        );
+      }
+      return 'IGNORED';
+    }
 
     if (data.event === 'message_created') return this.handleMessage(channel, line, data);
     return this.handleConversationChange(data);
@@ -291,12 +299,29 @@ export class ChatwootProcessor implements OnModuleInit {
       !msg.private &&
       msg.senderType === 'user' &&
       !(msg.externalId ?? '').startsWith('evo:');
-    if (!isHumanReply || !msg?.content?.trim()) return 'IGNORED';
+    if (!isHumanReply || !msg?.content?.trim()) {
+      // Una respuesta saliente que NO se envía debe poder explicarse en el log (los espejos del bot y los
+      // mensajes entrantes son descartes normales y no se avisan).
+      if (msg?.messageType === 'outgoing' && !(msg.externalId ?? '').startsWith('evo:')) {
+        const why = msg.private
+          ? 'es una nota privada (usa "Responder", no "Nota privada")'
+          : msg.senderType !== 'user'
+            ? `el remitente es "${msg.senderType ?? 'desconocido'}" y se espera "user" (un agente humano)`
+            : 'no tiene texto';
+        this.logger.warn(`Chatwoot: respuesta ${msg.id} no enviada por WhatsApp: ${why}.`);
+      }
+      return 'IGNORED';
+    }
 
     const phone =
       (conversation?.lead?.identity.kind === IdentityKind.PHONE ? conversation.lead.identity.externalId : null) ??
       toE164(data.contact?.phone);
-    if (!phone || !line.evolutionInstance) return 'IGNORED';
+    if (!phone || !line.evolutionInstance) {
+      this.logger.warn(
+        `Chatwoot: respuesta ${msg.id} no enviada: ${!phone ? 'no se encontró el teléfono del contacto' : `la línea ${line.code} no tiene instancia de Evolution`}.`,
+      );
+      return 'IGNORED';
+    }
 
     const result = await this.n8n.call('bre-36-espejo-evolution', {
       action: 'send',
@@ -307,6 +332,7 @@ export class ChatwootProcessor implements OnModuleInit {
       senderType: 'AGENT',
     });
     if (!result.ok) throw new Error(`No se pudo enviar por Evolution: ${result.error ?? result.status}`);
+    this.logger.log(`Chatwoot: respuesta ${msg.id} enviada por WhatsApp (${line.evolutionInstance}) a ${phone.slice(0, 6)}***`);
     if (conversation && !conversation.botPaused) {
       await this.prisma.conversation.update({ where: { id: conversation.id }, data: { botPaused: true } });
     }

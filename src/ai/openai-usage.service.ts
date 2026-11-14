@@ -35,6 +35,8 @@ const SPEND_LIMIT_URL = 'https://api.openai.com/v1/organization/spend_limit';
 export class OpenAiUsageService {
   private readonly logger = new Logger(OpenAiUsageService.name);
   private cache: { value: OpenAiUsageSummary; expiresAt: number } | null = null;
+  /** Se activa si OpenAI rechaza el GET de spend_limit (p. ej. 403 por permisos de la Admin Key). */
+  private spendLimitUnavailable = false;
 
   async getSummary(): Promise<OpenAiUsageSummary> {
     if (this.cache && this.cache.expiresAt > Date.now()) return this.cache.value;
@@ -120,12 +122,15 @@ export class OpenAiUsageService {
    * `threshold_amount` (en centavos) se devuelve null y sólo se muestra el gasto.
    */
   private async fetchSpendLimit(adminKey: string): Promise<number | null> {
+    if (this.spendLimitUnavailable) return null;
     try {
       const res = await fetch(SPEND_LIMIT_URL, {
         headers: { Authorization: `Bearer ${adminKey}` },
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
+        // 401/403/404: la Admin Key no puede leerlo. No se reintenta en cada ciclo de caché.
+        if ([401, 403, 404].includes(res.status)) this.spendLimitUnavailable = true;
         this.logger.debug(`Spend limit no disponible (${res.status})`);
         return null;
       }

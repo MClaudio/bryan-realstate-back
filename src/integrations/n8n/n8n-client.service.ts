@@ -13,8 +13,7 @@ export type N8nFlow =
   | 'bre-36-espejo-evolution'
   | 'bre-40-recordatorio-cita'
   | 'bre-43-seguimiento-lead'
-  | 'bre-45-aviso-nueva-propiedad'
-  | 'bre-cal-cancelar-evento';
+  | 'bre-45-aviso-nueva-propiedad';
 
 export interface N8nCallResult<T = unknown> {
   ok: boolean;

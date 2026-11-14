@@ -2,7 +2,9 @@ import { BadRequestException, Body, ConflictException, Controller, HttpCode, Pos
 import { InternalAuthGuard } from '../internal/internal-auth.guard';
 import { ClientsService } from '../clients/clients.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { RegisterClientAdvisorDto } from './advisor-tools.dto';
+import { CalendarToolAdvisorDto, ListCalendarAdvisorDto, RegisterClientAdvisorDto } from './advisor-tools.dto';
+import { AdvisorCalendarService } from './advisor-calendar.service';
+import { AdvisorCalendarToolService } from './advisor-calendar-tool.service';
 
 /**
  * Herramientas del asistente del asesor (Polo). Solo firma interna de n8n:
@@ -14,7 +16,23 @@ export class AdvisorToolsController {
   constructor(
     private readonly clients: ClientsService,
     private readonly prisma: PrismaService,
+    private readonly calendar: AdvisorCalendarService,
+    private readonly calendarTool: AdvisorCalendarToolService,
   ) {}
+
+  /** Herramienta Calendario del asesor (agendar, consultar, listar, eliminar). Devuelve `resultado`. */
+  @Post('calendar/manage')
+  @HttpCode(200)
+  manageCalendar(@Body() dto: CalendarToolAdvisorDto) {
+    return this.calendarTool.run(dto);
+  }
+
+  /** Eventos del día del asesor (Consultar Calendario). Devuelve `resultado` listo para el agente. */
+  @Post('calendar/list')
+  @HttpCode(200)
+  listCalendar(@Body() dto: ListCalendarAdvisorDto) {
+    return this.calendar.listDay(dto);
+  }
 
   /**
    * Crea el cliente con las mismas reglas del admin: teléfono único (409 PHONE_EXISTS)

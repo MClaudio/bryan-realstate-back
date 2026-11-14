@@ -210,7 +210,12 @@ export class EvolutionProcessor implements OnModuleInit {
     }
   }
 
-  /** Registra un mensaje que n8n envió por Evolution, para que el eco fromMe no pause al bot. */
+  /**
+   * Registra un mensaje que n8n envió por Evolution, para que el eco fromMe no pause al bot.
+   * Si lo envió el bot, también se refleja en la bandeja de Chatwoot (el eco fromMe se descarta
+   * por duplicado y por eso no lo refleja). Lo que responde un asesor desde Chatwoot NO se
+   * refleja: ya nació ahí.
+   */
   async registerOutbound(input: {
     instance: string;
     messageId: string;
@@ -229,7 +234,7 @@ export class EvolutionProcessor implements OnModuleInit {
       externalThreadId: `${input.instance}:${phone}`,
       lineCode: line.code,
     });
-    const { created } = await this.core.addMessage({
+    const { message, created } = await this.core.addMessage({
       conversationId: conversation.id,
       externalId: `evo:${input.instance}:${input.messageId}`,
       direction: MessageDirection.OUT,
@@ -241,6 +246,14 @@ export class EvolutionProcessor implements OnModuleInit {
       await this.prisma.conversation.update({
         where: { id: conversation.id },
         data: { botPaused: true },
+      });
+    }
+    if (created && input.senderType === 'BOT') {
+      await this.mirrorToChatwoot(line, conversation.id, null, phone, message.id, {
+        content: input.text ?? null,
+        fromMe: true,
+        externalId: message.externalId,
+        sentAt: message.sentAt,
       });
     }
     return { registered: created };
