@@ -19,7 +19,7 @@ import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { REDIS_CLIENT, buildRedisOptions } from '../redis/redis.module';
-import { ClientFlowService } from '../lead-capture/client-flow.service';
+import { agentLockKey, ClientFlowService } from '../lead-capture/client-flow.service';
 import { WhatsappLinesService } from '../lead-capture/whatsapp-lines.service';
 import { AgentToolsService } from './agent-tools.service';
 import { signConversationToken } from './conversation-token';
@@ -97,7 +97,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
 
   private async process(job: Job<{ conversationId: string }>): Promise<void> {
     const { conversationId } = job.data;
-    const lockKey = `bre:agent-lock:${conversationId}`;
+    const lockKey = agentLockKey(conversationId);
     const got = await this.redis.set(lockKey, job.id ?? '1', 'EX', LOCK_TTL_SECONDS, 'NX');
     if (got !== 'OK') {
       await this.queue?.add('reply', { conversationId }, { jobId: `conv-${conversationId}-${Date.now()}`, delay: 5000 });

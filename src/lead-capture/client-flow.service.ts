@@ -4,6 +4,9 @@ import { BotMode, Conversation, Lead, WhatsappLine } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { isWithinSchedule, WeeklySchedule } from './utils/schedule';
 
+/** Lock de Redis que existe mientras el agente IA está respondiendo en una conversación. */
+export const agentLockKey = (conversationId: string): string => `bre:agent-lock:${conversationId}`;
+
 export type AgentSkipReason =
   | 'agent_disabled'
   | 'bot_disabled'

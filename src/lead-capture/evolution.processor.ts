@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import type Redis from 'ioredis';
 import {
   IdentityKind,
   IntegrationEvent,
@@ -16,7 +17,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { InboundQueueService } from '../internal/inbound-queue.service';
 import { CaptureCoreService } from './capture-core.service';
-import { ClientFlowService } from './client-flow.service';
+import { REDIS_CLIENT } from '../redis/redis.module';
+import { agentLockKey, ClientFlowService } from './client-flow.service';
 import { ContactGuardService } from './contact-guard.service';
 import { KeywordMatcherService } from './keyword-matcher.service';
 import { WhatsappLinesService } from './whatsapp-lines.service';
@@ -54,7 +56,30 @@ export class EvolutionProcessor implements OnModuleInit {
     private readonly matcher: KeywordMatcherService,
     private readonly clientFlow: ClientFlowService,
     private readonly n8n: N8nClientService,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
+
+  /**
+   * Mientras el agente IA responde, n8n envía todos sus mensajes por Evolution y recién después los
+   * registra (`registerOutbound`). El eco `fromMe` de cada envío llega antes de ese registro y parecía
+   * una respuesta del asesor: pausaba el bot solo. Se espera a que termine la respuesta (el lock del
+   * dispatcher) para que el eco ya figure como duplicado. Tope: 130 s (TTL del lock + margen).
+   */
+  private async waitForBotDispatch(conversationId: string): Promise<void> {
+    if (!this.redis) return;
+    const key = agentLockKey(conversationId);
+    const deadline = Date.now() + 130_000;
+    let waited = false;
+    try {
+      while (Date.now() < deadline && (await this.redis.exists(key)) === 1) {
+        waited = true;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (waited) await new Promise((resolve) => setTimeout(resolve, 1500));
+    } catch (error) {
+      this.logger.warn(`No se pudo consultar el lock del agente: ${error instanceof Error ? error.message : error}`);
+    }
+  }
 
   onModuleInit(): void {
     this.queue.register(IntegrationSource.EVOLUTION, (event) => this.handle(event));
@@ -112,6 +137,9 @@ export class EvolutionProcessor implements OnModuleInit {
       lineCode: line.code,
       chatwootInboxId: line.chatwootInboxId,
     });
+
+    // Eco de un envío del bot: se deja que el bot termine y registre sus mensajes antes de decidir si es un humano.
+    if (data.fromMe && !isImport) await this.waitForBotDispatch(conversation.id);
 
     const content = this.messageContent(data);
     const { message, created } = await this.core.addMessage({
