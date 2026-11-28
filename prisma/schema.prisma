@@ -695,6 +695,25 @@ enum IntegrationSource {
   CHATWOOT
   EVOLUTION
   N8N
+  GOOGLE
+  WHATSAPP
+  INSTAGRAM
+}
+
+/// Proveedor de una credencial de terceros guardada (cifrada) en el backend.
+enum CredentialProvider {
+  META
+  TIKTOK
+  WHATSAPP
+  GOOGLE
+}
+
+enum CredentialStatus {
+  NOT_CONFIGURED
+  CONNECTED
+  EXPIRING
+  NEEDS_REAUTH
+  ERROR
 }
 
 enum IntegrationEventStatus {
@@ -1019,6 +1038,35 @@ model IntegrationEvent {
   @@unique([source, eventId])
   @@index([status, receivedAt])
   @@map("integration_events")
+}
+
+/// Claves y tokens de terceros (Google, Meta, TikTok, WhatsApp Cloud). Todo lo secreto va CIFRADO
+/// (formato v1:…, AES-256-GCM con CREDENTIALS_ENCRYPTION_KEY). Nunca se devuelve al frontend sin enmascarar.
+model IntegrationCredential {
+  id               String             @id @default(uuid()) @db.Uuid
+  provider         CredentialProvider @unique
+  /// Datos NO secretos: appId, pageId, pageName, igUserId, igUsername, businessId, phoneNumberId, wabaId, graphVersion, scopes…
+  config           Json?
+  /// Cifrado: JSON con appSecret, clientSecret, webhookVerifyToken…
+  secrets          String?
+  /// Cifrado: token de acceso vigente (token de página en Meta)
+  accessToken      String?            @map("access_token")
+  /// Cifrado: refresh token (TikTok)
+  refreshToken     String?            @map("refresh_token")
+  /// Cifrado: token de usuario de larga duración (Meta), para volver a pedir el de página
+  userToken        String?            @map("user_token")
+  accessExpiresAt  DateTime?          @map("access_expires_at")
+  refreshExpiresAt DateTime?          @map("refresh_expires_at")
+  userExpiresAt    DateTime?          @map("user_expires_at")
+  status           CredentialStatus   @default(NOT_CONFIGURED)
+  lastRefreshAt    DateTime?          @map("last_refresh_at")
+  lastCheckedAt    DateTime?          @map("last_checked_at")
+  lastError        String?            @map("last_error")
+  updatedById      String?            @map("updated_by_id") @db.Uuid
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  @@map("integration_credentials")
 }
 
 /// Estado de cada integración reportado por n8n (heartbeat). Nunca tokens.

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -6,14 +7,17 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   UseGuards,
 } from '@nestjs/common';
+import { WhatsappProvider } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../profiles/permissions.guard';
 import { RequirePermission } from '../profiles/require-permission.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { toE164 } from './utils/phone';
 import { UpdateWhatsappLineDto } from './dto/update-whatsapp-line.dto';
+import { EvolutionApiService } from './evolution-api.service';
 import { WhatsappLinesService } from './whatsapp-lines.service';
 
 /** Configuración → Integraciones: las 3 líneas de WhatsApp. */
@@ -23,6 +27,7 @@ export class WhatsappLinesController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lines: WhatsappLinesService,
+    private readonly evolution: EvolutionApiService,
   ) {}
 
   @Get()
@@ -35,7 +40,59 @@ export class WhatsappLinesController {
       }),
       this.prisma.integrationStatus.findMany(),
     ]);
-    return { lines, statuses };
+    return { lines, statuses, evolutionConfigured: this.evolution.configured };
+  }
+
+  /** Estado de las líneas de Evolution activas (header). Caché de 20 s por instancia. */
+  @Get('connections')
+  @RequirePermission('configuration', 'access')
+  async connections() {
+    if (!this.evolution.configured) return { configured: false, lines: [] };
+    const lines = (await this.lines.all()).filter(
+      (l) => l.provider === WhatsappProvider.EVOLUTION && l.isActive && l.evolutionInstance,
+    );
+    const states = await Promise.allSettled(
+      lines.map((l) => this.evolution.cachedConnectionState(l.evolutionInstance as string)),
+    );
+    return {
+      configured: true,
+      lines: lines.map((l, i) => {
+        const result = states[i];
+        return {
+          id: l.id,
+          code: l.code,
+          displayName: l.displayName,
+          instance: l.evolutionInstance,
+          state: result.status === 'fulfilled' ? result.value : 'unknown',
+        };
+      }),
+    };
+  }
+
+  /** Estado actual (sin caché) de una línea de Evolution: lo usa el modal del QR mientras espera. */
+  @Get(':id/connection')
+  @RequirePermission('configuration', 'access')
+  async connection(@Param('id', new ParseUUIDPipe()) id: string) {
+    const instance = await this.evolutionInstanceOf(id);
+    if (!this.evolution.configured) return { configured: false, state: 'unknown' };
+    return { configured: true, state: await this.evolution.connectionState(instance) };
+  }
+
+  /** Genera el QR para vincular la línea. La instancia sale de la BD, nunca del cliente. */
+  @Post(':id/connect')
+  @RequirePermission('configuration', 'edit')
+  async connect(@Param('id', new ParseUUIDPipe()) id: string) {
+    const instance = await this.evolutionInstanceOf(id);
+    return this.evolution.connect(instance);
+  }
+
+  private async evolutionInstanceOf(id: string): Promise<string> {
+    const line = await this.prisma.whatsappLine.findUnique({ where: { id } });
+    if (!line) throw new NotFoundException('Línea no encontrada');
+    if (line.provider !== WhatsappProvider.EVOLUTION || !line.evolutionInstance) {
+      throw new BadRequestException('Esta línea no usa Evolution: no se conecta con QR.');
+    }
+    return line.evolutionInstance;
   }
 
   @Patch(':id')

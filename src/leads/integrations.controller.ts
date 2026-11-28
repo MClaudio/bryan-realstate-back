@@ -30,7 +30,7 @@ export class IntegrationsController {
         select: { id: true, source: true, type: true, status: true, attempts: true, error: true, receivedAt: true },
       }),
     ]);
-    const sources = ['META', 'TIKTOK', 'CHATWOOT', 'EVOLUTION', 'N8N'] as const;
+    const sources = ['META', 'INSTAGRAM', 'WHATSAPP', 'TIKTOK', 'GOOGLE', 'CHATWOOT', 'EVOLUTION', 'N8N'] as const;
     return {
       sources: sources.map((source) => {
         const st = statuses.find((s) => s.source === source);

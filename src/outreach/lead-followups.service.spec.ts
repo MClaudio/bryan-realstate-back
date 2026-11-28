@@ -40,7 +40,9 @@ const makeWorld = (
         ...opts.settings,
       })),
     },
-    integrationStatus: { findUnique: jest.fn(async () => (opts.quality ? { meta: { whatsappQuality: opts.quality } } : null)) },
+    integrationStatus: {
+      findMany: jest.fn(async () => (opts.quality ? [{ source: 'WHATSAPP', meta: { whatsappQuality: opts.quality } }] : [])),
+    },
     lead: { findMany: jest.fn(async () => leads), update: jest.fn(async () => ({})) },
     message: {
       findFirst: jest.fn(async ({ where }: { where: { direction?: MessageDirection } }) => {

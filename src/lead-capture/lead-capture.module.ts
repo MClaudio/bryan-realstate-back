@@ -7,6 +7,7 @@ import { ChatwootProcessor } from './chatwoot.processor';
 import { CommentProcessor } from './comment.processor';
 import { ClientFlowService } from './client-flow.service';
 import { ContactGuardService } from './contact-guard.service';
+import { EvolutionApiService } from './evolution-api.service';
 import { EvolutionProcessor } from './evolution.processor';
 import { KeywordMatcherService } from './keyword-matcher.service';
 import { LeadCaptureInternalController } from './lead-capture-internal.controller';
@@ -20,6 +21,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
   controllers: [LeadCaptureInternalController, WhatsappLinesController],
   providers: [
     WhatsappLinesService,
+    EvolutionApiService,
     ContactGuardService,
     CaptureCoreService,
     KeywordMatcherService,

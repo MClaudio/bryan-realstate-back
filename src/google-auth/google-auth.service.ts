@@ -1,7 +1,9 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { google } from 'googleapis';
+import { CredentialProvider } from '@prisma/client';
+import { CredentialsCryptoService } from '../integrations/credentials/credentials-crypto.service';
 
 /** Scopes que la app necesita para funcionar. Sin ellos la sesión se considera incompleta. */
 export const REQUIRED_GOOGLE_SCOPES = [
@@ -25,13 +27,48 @@ type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
  * con un único consentimiento que cubre todos los scopes requeridos.
  */
 @Injectable()
-export class GoogleAuthService {
+export class GoogleAuthService implements OnModuleInit {
   private readonly logger = new Logger(GoogleAuthService.name);
+  /** Client ID/Secret configurados en la plataforma (Configuración → Conexiones). Si no hay, se usa el .env. */
+  private clientConfig: { clientId?: string; clientSecret?: string; redirectUri?: string } = {};
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly crypto: CredentialsCryptoService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.reloadClientConfig().catch((error: unknown) =>
+      this.logger.warn(`No se pudo leer la configuración de Google guardada: ${(error as Error).message}`),
+    );
+    await this.encryptStoredTokens().catch((error: unknown) =>
+      this.logger.error('No se pudieron cifrar los tokens de Google guardados', error as Error),
+    );
+  }
+
+  /** Relee el Client ID/Secret guardados (lo llama el servicio de credenciales al guardarlos). */
+  async reloadClientConfig(): Promise<void> {
+    const row = await this.prisma.integrationCredential.findUnique({ where: { provider: CredentialProvider.GOOGLE } });
+    const config = (row?.config ?? {}) as { clientId?: string; redirectUri?: string };
+    const secrets = this.crypto.decryptJson<{ clientSecret?: string }>(row?.secrets, {});
+    this.clientConfig = { clientId: config.clientId, clientSecret: secrets.clientSecret, redirectUri: config.redirectUri };
+  }
+
+  /** Cifra los tokens guardados en texto plano (de antes del cifrado) o con la clave anterior. */
+  private async encryptStoredTokens(): Promise<void> {
+    const token = await this.prisma.googleAuthToken.findUnique({ where: { provider: 'google' } });
+    if (!token) return;
+    if (!this.crypto.needsReencrypt(token.accessToken) && !this.crypto.needsReencrypt(token.refreshToken)) return;
+    await this.prisma.googleAuthToken.update({
+      where: { provider: 'google' },
+      data: {
+        accessToken: this.crypto.encrypt(this.crypto.open(token.accessToken) ?? ''),
+        refreshToken: this.crypto.encryptOrNull(this.crypto.open(token.refreshToken)),
+      },
+    });
+    this.logger.log('Tokens de Google cifrados en la base de datos.');
+  }
 
   getAuthorizationUrl(): string {
     const client = this.createOAuthClient();
@@ -120,7 +157,7 @@ export class GoogleAuthService {
     if (token) {
       try {
         const client = this.createOAuthClient();
-        await client.revokeToken(token.refreshToken ?? token.accessToken);
+        await client.revokeToken(this.crypto.open(token.refreshToken) ?? this.crypto.open(token.accessToken) ?? '');
         revoked = true;
       } catch (error) {
         // Si ya estaba revocado en Google, igual cerramos la sesión local.
@@ -159,8 +196,8 @@ export class GoogleAuthService {
     }
 
     oauthClient.setCredentials({
-      access_token: token.accessToken,
-      refresh_token: token.refreshToken ?? undefined,
+      access_token: this.crypto.open(token.accessToken) ?? undefined,
+      refresh_token: this.crypto.open(token.refreshToken) ?? undefined,
       expiry_date: token.expiryDate ? token.expiryDate.getTime() : undefined,
       token_type: token.tokenType ?? undefined,
       scope: token.scope ?? undefined,
@@ -240,13 +277,13 @@ export class GoogleAuthService {
   }
 
   createOAuthClient(): OAuth2Client {
-    const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
-    const clientSecret = this.configService.get<string>('GOOGLE_CLIENT_SECRET');
-    const redirectUri = this.configService.get<string>('GOOGLE_REDIRECT_URI');
+    const clientId = this.clientConfig.clientId || this.configService.get<string>('GOOGLE_CLIENT_ID');
+    const clientSecret = this.clientConfig.clientSecret || this.configService.get<string>('GOOGLE_CLIENT_SECRET');
+    const redirectUri = this.clientConfig.redirectUri || this.configService.get<string>('GOOGLE_REDIRECT_URI');
 
     if (!clientId || !clientSecret || !redirectUri) {
       throw new BadRequestException(
-        'Faltan GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET o GOOGLE_REDIRECT_URI en variables de entorno',
+        'Falta configurar Google (Client ID, Client Secret y URL de retorno) en Configuración → Conexiones o en el .env',
       );
     }
 
@@ -288,7 +325,9 @@ export class GoogleAuthService {
       where: { provider: 'google' },
     });
 
-    const accessToken = tokens.access_token ?? existing?.accessToken;
+    // Se guarda cifrado; si Google no manda uno nuevo se conserva el guardado (ya cifrado).
+    const accessToken = tokens.access_token ? this.crypto.encrypt(tokens.access_token) : existing?.accessToken;
+    const refreshToken = tokens.refresh_token ? this.crypto.encrypt(tokens.refresh_token) : existing?.refreshToken ?? null;
     if (!accessToken) {
       throw new BadRequestException('No se pudo persistir token de Google sin access_token');
     }
@@ -300,7 +339,7 @@ export class GoogleAuthService {
       create: {
         provider: 'google',
         accessToken,
-        refreshToken: tokens.refresh_token ?? null,
+        refreshToken,
         tokenType: tokens.token_type ?? null,
         scope: tokens.scope ?? null,
         expiryDate: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
@@ -311,7 +350,7 @@ export class GoogleAuthService {
       },
       update: {
         accessToken,
-        refreshToken: tokens.refresh_token ?? existing?.refreshToken ?? null,
+        refreshToken,
         tokenType: tokens.token_type ?? existing?.tokenType ?? null,
         scope: tokens.scope ?? existing?.scope ?? null,
         expiryDate: tokens.expiry_date ? new Date(tokens.expiry_date) : existing?.expiryDate ?? null,

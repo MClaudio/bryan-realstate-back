@@ -30,6 +30,8 @@ import { LeadsModule } from './leads/leads.module';
 import { AdvisorModule } from './advisor/advisor.module';
 import { PropertyAlertsModule } from './property-alerts/property-alerts.module';
 import { OutreachModule } from './outreach/outreach.module';
+import { CredentialsCryptoModule } from './integrations/credentials/credentials-crypto.service';
+import { IntegrationCredentialsModule } from './integrations/credentials/integration-credentials.module';
 
 @Module({
   imports: [
@@ -37,6 +39,8 @@ import { OutreachModule } from './outreach/outreach.module';
     ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
+    CredentialsCryptoModule,
+    IntegrationCredentialsModule,
     N8nModule,
     InternalModule,
     LeadCaptureModule,
