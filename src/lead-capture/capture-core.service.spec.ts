@@ -38,3 +38,75 @@ describe('CaptureCoreService.linkByRefCode', () => {
     await expect(core.linkByRefCode(identity, 'TK-ZZZZZ', LeadChannel.WHATSAPP_CLOUD)).resolves.toBeNull();
   });
 });
+
+describe('CaptureCoreService.ensureLead (sin leads duplicados)', () => {
+  const person = { id: 'id-rocio', kind: IdentityKind.PHONE, externalId: '+593987654321', clientId: null } as never;
+
+  /** Prisma en memoria: $transaction serializa por persona, como el bloqueo advisory de Postgres. */
+  const makeStore = () => {
+    const leads: { id: string; identityId: string; refCode: string; stage: string }[] = [];
+    let queue: Promise<unknown> = Promise.resolve();
+    const locks: string[] = [];
+    const tx = {
+      $executeRaw: jest.fn(async (_s: TemplateStringsArray, ...v: unknown[]) => {
+        locks.push(String(v[0]));
+      }),
+      lead: {
+        // "lee" con retraso para que, sin bloqueo, las dos llamadas verían la lista vacía
+        findFirst: jest.fn(async ({ where }: { where: { identityId: string } }) => {
+          await new Promise((r) => setTimeout(r, 5));
+          return leads.find((l) => l.identityId === where.identityId && l.stage !== 'GANADO' && l.stage !== 'PERDIDO') ?? null;
+        }),
+        findUnique: jest.fn(async ({ where }: { where: { refCode: string } }) => leads.find((l) => l.refCode === where.refCode) ?? null),
+        create: jest.fn(async ({ data }: { data: { identityId: string; refCode: string; stage: string } }) => {
+          const lead = { id: `lead-${leads.length + 1}`, identityId: data.identityId, refCode: data.refCode, stage: data.stage };
+          leads.push(lead);
+          return lead;
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => Promise<unknown>) => {
+        const run = queue.then(() => fn(tx));
+        queue = run.catch(() => undefined);
+        return run;
+      }),
+      leadEvent: { create: jest.fn(async () => ({})) },
+    };
+    return { prisma, leads, locks, tx };
+  };
+
+  it('dos mensajes simultáneos de la misma persona crean UN solo lead', async () => {
+    const { prisma, leads, locks } = makeStore();
+    const core = new CaptureCoreService(prisma as never, {} as never);
+    const [a, b] = await Promise.all([
+      core.ensureLead({ identity: person, source: LeadChannel.WHATSAPP_ASESOR }),
+      core.ensureLead({ identity: person, source: LeadChannel.WHATSAPP_ASESOR }),
+    ]);
+    expect(leads).toHaveLength(1);
+    expect(a.lead.id).toBe(b.lead.id);
+    expect([a.created, b.created].filter(Boolean)).toHaveLength(1);
+    expect(locks).toEqual(['bre:lead:id-rocio', 'bre:lead:id-rocio']);
+    // el evento "lead creado" se registra una sola vez
+    expect(prisma.leadEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('personas distintas sí tienen su propio lead', async () => {
+    const { prisma, leads } = makeStore();
+    const core = new CaptureCoreService(prisma as never, {} as never);
+    await Promise.all([
+      core.ensureLead({ identity: person, source: LeadChannel.WHATSAPP_ASESOR }),
+      core.ensureLead({ identity: { ...(person as object), id: 'id-otra' } as never, source: LeadChannel.WHATSAPP_ASESOR }),
+    ]);
+    expect(leads).toHaveLength(2);
+  });
+
+  it('si el lead anterior se cerró (GANADO/PERDIDO), al volver a escribir se abre uno nuevo', async () => {
+    const { prisma, leads } = makeStore();
+    leads.push({ id: 'lead-viejo', identityId: 'id-rocio', refCode: 'WA-OLD01', stage: 'PERDIDO' });
+    const core = new CaptureCoreService(prisma as never, {} as never);
+    const r = await core.ensureLead({ identity: person, source: LeadChannel.WHATSAPP_ASESOR });
+    expect(r.created).toBe(true);
+    expect(leads).toHaveLength(2);
+  });
+});

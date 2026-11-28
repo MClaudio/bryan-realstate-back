@@ -391,7 +391,9 @@ export class SocialPostsService {
   // ── utilidades ────────────────────────────────────────────────────────────────────────
 
   cleanKeywords(keywords: string[]): string[] {
-    return [...new Set(keywords.map((k) => normalizeForKeyword(k)).filter((k) => k.length >= 2))].slice(0, 20);
+    // Cada elemento puede traer varias palabras separadas por coma: "casa, lote" → ["casa", "lote"].
+    const parts = keywords.flatMap((k) => k.split(/[,;\n]/));
+    return [...new Set(parts.map((k) => normalizeForKeyword(k)).filter((k) => k.length >= 2))].slice(0, 20);
   }
 
   /** TikTok: cada respuesta pública sin enlaces y con {ref_code}. */

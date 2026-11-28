@@ -103,20 +103,38 @@ export class CaptureCoreService {
     });
   }
 
-  /** Devuelve el lead abierto o crea uno nuevo. `created` indica si se creó ahora. */
+  /**
+   * Devuelve el lead abierto o crea uno nuevo. `created` indica si se creó ahora.
+   *
+   * Si la misma persona escribe dos mensajes seguidos, la cola los procesa en paralelo: sin protección, los
+   * dos buscarían un lead abierto, no encontrarían ninguno y crearían uno cada uno (leads duplicados). Por eso
+   * "buscar o crear" se hace dentro de una transacción con un bloqueo por persona: el segundo espera al primero
+   * y encuentra el lead ya creado.
+   */
   async ensureLead(input: EnsureLeadInput): Promise<{ lead: Lead; created: boolean }> {
-    const existing = await this.findOpenLead(input.identity.id);
-    if (existing) return { lead: existing, created: false };
+    const identityId = input.identity.id;
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bre:lead:${identityId}`}))`;
+        const existing = await tx.lead.findFirst({
+          where: { identityId, stage: { notIn: CLOSED_STAGES } },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (existing) return { lead: existing, created: false };
 
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        const lead = await this.prisma.lead.create({
+        // El ref_code es único: se elige uno libre (la colisión es muy improbable) sin dejar la transacción.
+        let refCode = generateRefCode(input.source);
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          if (!(await tx.lead.findUnique({ where: { refCode }, select: { id: true } }))) break;
+          refCode = generateRefCode(input.source);
+        }
+        const lead = await tx.lead.create({
           data: {
-            identityId: input.identity.id,
+            identityId,
             clientId: input.identity.clientId,
             source: input.source,
             stage: input.stage ?? LeadStage.NUEVO,
-            refCode: generateRefCode(input.source),
+            refCode,
             assignedUserId: input.assignedUserId ?? null,
             propertyId: input.propertyId ?? null,
             socialPostId: input.socialPostId ?? null,
@@ -124,20 +142,12 @@ export class CaptureCoreService {
             lastMessageAt: input.firstContactAt ?? new Date(),
           },
         });
-        await this.addEvent(lead.id, 'lead_creado', { source: input.source }, 'sistema');
         return { lead, created: true };
-      } catch (error) {
-        // Colisión de ref_code (muy improbable): se reintenta con otro código.
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002'
-        ) {
-          continue;
-        }
-        throw error;
-      }
-    }
-    throw new Error('No se pudo generar un ref_code único para el lead.');
+      },
+      { timeout: 10_000 },
+    );
+    if (result.created) await this.addEvent(result.lead.id, 'lead_creado', { source: input.source }, 'sistema');
+    return result;
   }
 
   /**
