@@ -242,6 +242,8 @@ enum UserType {
   ADMIN
   ACCOUNTING
   EMPLOYEE
+  /// Agente vendedor: en Citas ve por defecto las suyas y no puede cambiar el agente que atiende.
+  SALES_AGENT
 }
 
 enum PropertyType {

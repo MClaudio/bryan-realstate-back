@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AppointmentStatus, LeadStage, Prisma } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AppointmentStatus, LeadStage, Prisma, UserType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { AppointmentGoogleSyncService } from '../google-calendar/appointment-google-sync.service';
@@ -132,6 +132,8 @@ export class AppointmentsService {
       throw new BadRequestException('El cliente no existe');
     }
     const propertyId = input.propertyId ?? lead?.propertyId ?? null;
+    // El agente vendedor solo agenda citas que atiende él mismo.
+    if (await this.isSalesAgent(userId)) input = { ...input, assignedUserId: userId };
     await this.assertAssignee(input.assignedUserId);
     const assignedUserId = input.assignedUserId ?? lead?.assignedUserId ?? null;
     if (!input.force) await this.assertNoClash(startsAt, endsAt, assignedUserId, settings?.visitMarginMin ?? 40, null);
@@ -179,7 +181,10 @@ export class AppointmentsService {
     const endsAt = new Date(startsAt.getTime() + durationMin * 60_000);
     const moved = startsAt.getTime() !== appt.startsAt.getTime() || endsAt.getTime() !== appt.endsAt.getTime();
 
-    // Agente
+    // Agente (el agente vendedor no puede cambiarlo)
+    if (dto.assignedUserId !== undefined && dto.assignedUserId !== appt.assignedUserId && (await this.isSalesAgent(userId))) {
+      throw new ForbiddenException('Un agente vendedor no puede cambiar el agente que atiende la cita');
+    }
     if (dto.assignedUserId !== undefined) await this.assertAssignee(dto.assignedUserId);
     const assignedUserId = dto.assignedUserId !== undefined ? dto.assignedUserId : appt.assignedUserId;
     const reassigned = assignedUserId !== appt.assignedUserId;
@@ -279,6 +284,13 @@ export class AppointmentsService {
         .catch(() => undefined);
     }
     return { ok: true, calendarWarning };
+  }
+
+  /** Rol leído de la BD (no del token), por si cambió después de iniciar sesión. */
+  private async isSalesAgent(userId: string | null | undefined) {
+    if (!userId) return false;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { type: true } });
+    return user?.type === UserType.SALES_AGENT;
   }
 
   private async assertAssignee(userId: string | null | undefined) {

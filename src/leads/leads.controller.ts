@@ -1,4 +1,17 @@
-import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../profiles/permissions.guard';
 import { RequirePermission } from '../profiles/require-permission.decorator';
@@ -27,6 +40,13 @@ export class LeadsController {
     return this.leads.exportCsv(q);
   }
 
+  /** Buscador de propiedades para asignar la propiedad de interés a mano (no exige permiso de Propiedades). */
+  @Get('property-options')
+  @RequirePermission('leads', 'edit')
+  propertyOptions(@Query('q') q?: string) {
+    return this.leads.propertyOptions(q ?? '');
+  }
+
   @Get(':id')
   @RequirePermission('leads', 'view', { orActions: ['edit'] })
   detail(@Param('id', new ParseUUIDPipe()) id: string) {
@@ -35,19 +55,30 @@ export class LeadsController {
 
   @Get(':id/messages')
   @RequirePermission('leads', 'view', { orActions: ['edit'] })
-  messages(@Param('id', new ParseUUIDPipe()) id: string, @Query('conversationId') conversationId?: string) {
+  messages(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('conversationId') conversationId?: string,
+  ) {
     return this.leads.messages(id, conversationId || undefined);
   }
 
   @Patch(':id')
   @RequirePermission('leads', 'edit')
-  update(@Req() req: AuthReq, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateLeadDto) {
+  update(
+    @Req() req: AuthReq,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateLeadDto,
+  ) {
     return this.leads.update(id, dto, req.user.userId);
   }
 
   @Post(':id/convert')
   @RequirePermission('leads', 'edit', { orActions: ['create'] })
-  convert(@Req() req: AuthReq, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ConvertLeadDto) {
+  convert(
+    @Req() req: AuthReq,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ConvertLeadDto,
+  ) {
     return this.leads.convert(id, dto, req.user.userId);
   }
 

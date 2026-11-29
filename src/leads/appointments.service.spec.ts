@@ -1,10 +1,10 @@
-import { ConflictException } from '@nestjs/common';
-import { AppointmentStatus, LeadStage } from '@prisma/client';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { AppointmentStatus, LeadStage, UserType } from '@prisma/client';
 import { AppointmentsService } from './appointments.service';
 
 const START = '2026-12-01T14:00:00.000Z';
 
-function world(over: { clash?: Record<string, unknown> | null; existing?: Record<string, unknown> } = {}) {
+function world(over: { clash?: Record<string, unknown> | null; existing?: Record<string, unknown>; requesterType?: UserType } = {}) {
   const lead = { id: 'l1', refCode: 'FB-1', firstName: 'Claudio', lastName: null, stage: LeadStage.INTERESADO, clientId: null, propertyId: 'p1', assignedUserId: 'asesor-1' };
   const existing = {
     id: 'a1',
@@ -21,7 +21,10 @@ function world(over: { clash?: Record<string, unknown> | null; existing?: Record
     leadCaptureSettings: { findFirst: jest.fn(async () => ({ visitDurationMin: 40, visitMarginMin: 40, nonWorkingDays: [] })) },
     lead: { findUnique: jest.fn(async () => lead), update: jest.fn(async () => ({})) },
     client: { findUnique: jest.fn(async () => ({ id: 'c1' })) },
-    user: { findFirst: jest.fn(async () => ({ id: 'u2' })) },
+    user: {
+      findFirst: jest.fn(async () => ({ id: 'u2' })),
+      findUnique: jest.fn(async () => ({ type: over.requesterType ?? UserType.ADMIN })),
+    },
     appointment: {
       findFirst: jest.fn(async () => over.clash ?? null),
       findUnique: jest.fn(async () => existing),
@@ -99,5 +102,19 @@ describe('AppointmentsService', () => {
     await service.update('a1', { status: AppointmentStatus.CANCELADA }, 'admin-1');
     expect(calendar.deleteEvent).toHaveBeenCalledWith('EV1');
     expect(googleSync.sync).not.toHaveBeenCalled();
+  });
+
+  it('agente vendedor: sus citas nuevas quedan asignadas a él, aunque pida otro agente', async () => {
+    const { service, prisma } = world({ requesterType: UserType.SALES_AGENT });
+    await service.create({ startsAt: START, leadId: 'l1', assignedUserId: 'u2' }, 'vendedor-1');
+    expect(prisma.appointment.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assignedUserId: 'vendedor-1' }) });
+  });
+
+  it('agente vendedor: no puede cambiar el agente que atiende, pero sí el resto de la cita', async () => {
+    const { service, prisma } = world({ requesterType: UserType.SALES_AGENT });
+    await expect(service.update('a1', { assignedUserId: 'u2' }, 'vendedor-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.appointment.update).not.toHaveBeenCalled();
+    await service.update('a1', { assignedUserId: 'asesor-1', notes: 'Llevar llaves' }, 'vendedor-1');
+    expect(prisma.appointment.update).toHaveBeenCalled();
   });
 });
