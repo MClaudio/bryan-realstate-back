@@ -91,3 +91,41 @@ describe('splitMessages', () => {
     expect(parts[2]).toContain('Cuatro');
   });
 });
+
+describe('validateReply: no dar por agendada una visita que no se registró', () => {
+  const run = (reply: string, facts: unknown[] = []) => validateReply({ reply, facts, allowedHosts: HOSTS });
+  // Lo que respondió agendar_visita cuando registró la cita (llega como texto JSON desde n8n).
+  const booked = { tool: 'agendar_visita', result: JSON.stringify({ ok: true, cita: { cuando: 'lunes, 30 de noviembre, 09:00', propiedad: '01' } }) };
+
+  it.each([
+    'Como ya teníamos confirmado que te va bien mañana a las 9:00 a. m., te lo dejo como horario de visita y en breve te escriben.',
+    'Queda confirmado que te va bien mañana a las 9:00 a. m.',
+    '¡Listo, Martín! Tu visita quedó agendada para el lunes.',
+    'Ya te agendé la visita al terreno.',
+  ])('bloquea la confirmación sin cita registrada: %s', (reply) => {
+    const res = run(reply);
+    expect(res.status).toBe('BLOCKED');
+    expect(res.violations).toContain('cita_sin_registrar');
+  });
+
+  it.each([
+    'Solo me falta tu número de WhatsApp para dejar la visita agendada sin errores.',
+    'Para dejarla agendada me falta tu número de WhatsApp.',
+    '¿Te va bien mantenerla para mañana a las 9:00 a. m.?',
+    'Te paso con un asesor para que te coordine la visita.',
+  ])('deja pasar lo que no es una confirmación: %s', (reply) => {
+    expect(run(reply).violations).not.toContain('cita_sin_registrar');
+  });
+
+  it('con la cita registrada por agendar_visita, la confirmación pasa', () => {
+    expect(run('¡Listo! Tu visita quedó agendada para el lunes, 30 de noviembre, 09:00.', [booked]).violations).not.toContain(
+      'cita_sin_registrar',
+    );
+  });
+
+  it('con una visita ya agendada antes (contexto del backend), puede mencionarla', () => {
+    expect(run('Tu visita sigue agendada para el lunes.', [{ tool: 'visita_agendada', result: { when: 'el lunes' } }]).violations).not.toContain(
+      'cita_sin_registrar',
+    );
+  });
+});

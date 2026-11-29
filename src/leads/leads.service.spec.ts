@@ -1,6 +1,6 @@
 jest.mock('../clients/clients.service', () => ({ ClientsService: class {} }));
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { IdentityKind, LeadChannel, LeadStage } from '@prisma/client';
 import { LeadsService } from './leads.service';
 
@@ -27,6 +27,7 @@ const makeService = (lead = { ...baseLead }, existingClient: { id: string } | nu
     lead: {
       findUnique: jest.fn(async () => lead),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...lead, ...data })),
+      delete: jest.fn(async () => lead),
       findMany: jest.fn(async () => [
         { ...lead, source: LeadChannel.WHATSAPP_CLOUD, firstContactAt: new Date('2026-11-01T15:00:00Z'), lastMessageAt: null, firstResponseAt: null, property: { code: 'P-001' }, assignedUser: null, client: null, identity: { kind: IdentityKind.PHONE, externalId: '+593987654321', displayName: 'Juan, "el de Paute"', username: null } },
       ]),
@@ -39,6 +40,8 @@ const makeService = (lead = { ...baseLead }, existingClient: { id: string } | nu
       update: jest.fn(async () => ({})),
     },
     contactIdentity: { update: jest.fn(async () => ({})) },
+    notification: { deleteMany: jest.fn(async () => ({ count: 1 })) },
+    $transaction: jest.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const clients = { create: jest.fn(async () => ({ id: 'client-new' })) };
   const notifications = { createForUser: jest.fn(async () => ({})) };
@@ -112,5 +115,22 @@ describe('LeadsService.exportCsv', () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv).toContain('Ref,Nombre,Contacto,Canal,Etapa');
     expect(csv).toContain('WA-AB12C,Juan,+593987654321,WHATSAPP_CLOUD,NUEVO,P-001');
+  });
+});
+
+describe('LeadsService.remove', () => {
+  it('borra el lead y las notificaciones que enlazan a él', async () => {
+    const { service, prisma } = makeService();
+    await expect(service.remove('lead-1', 'admin-1')).resolves.toEqual({ deleted: true, id: 'lead-1' });
+    expect(prisma.notification.deleteMany).toHaveBeenCalledWith({ where: { entityType: 'lead', entityId: 'lead-1' } });
+    expect(prisma.lead.delete).toHaveBeenCalledWith({ where: { id: 'lead-1' } });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('lead inexistente → 404 sin borrar nada', async () => {
+    const { service, prisma } = makeService();
+    prisma.lead.findUnique.mockResolvedValueOnce(null as never);
+    await expect(service.remove('nope', 'admin-1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.lead.delete).not.toHaveBeenCalled();
   });
 });

@@ -71,6 +71,32 @@ const numbersIn = (text: string): Set<number> => {
   return out;
 };
 
+/**
+ * Frases que dan una visita por agendada. Se revisan por oración, sin contar preguntas ni oraciones que
+ * piden lo que falta ("para dejar la visita agendada me falta tu número").
+ */
+const BOOKING_CLAIMS = [
+  /\b(visita|cita)\b[^.!?]{0,40}\b(agendad[ao]|reservad[ao]|registrad[ao]|separad[ao]|confirmad[ao]|lista)\b/,
+  /\b(agende|agendamos|reserve|reservamos|registre|separe|separamos)\b/,
+  /\b(queda|quedo|quedaria|esta)\b[^.!?]{0,30}\b(agendad[ao]|reservad[ao]|separad[ao])\b/,
+  /\b(te\s+)?(la|lo)\s+dejo\b[^.!?]{0,40}\b(visita|cita|horario)\b/,
+  /\bqueda\s+confirmad[ao]\b/,
+];
+const NOT_A_CLAIM = /\bpara\s+(dejar|que|agendar|reservar|confirmar|separar)\b|\b(falta|faltaria|necesito|antes\s+de)\b/;
+
+/** ¿La respuesta da por agendada una visita? */
+export const claimsBooking = (reply: string): boolean =>
+  reply
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.includes('?') && !s.includes('¿'))
+    .map((s) => normalizeText(s))
+    .some((s) => !NOT_A_CLAIM.test(s) && BOOKING_CLAIMS.some((re) => re.test(s)));
+
+/** ¿Hay una cita real en esta respuesta: agendar_visita respondió ok, o ya había una agendada? */
+const hasBookingFact = (factsText: string): boolean =>
+  /cita\\?"\s*:\s*\{\s*\\?"cuando/.test(factsText) || /visita_agendada/.test(factsText);
+
 const flattenFacts = (facts: unknown[]): string => {
   try {
     return facts.map((f) => (typeof f === 'string' ? f : JSON.stringify(f))).join('\n');
@@ -163,9 +189,15 @@ export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
     status = 'BLOCKED';
   }
 
+  // 5) Cita: no se puede dar una visita por agendada si agendar_visita no la registró (o no existía ya).
+  if (claimsBooking(reply) && !hasBookingFact(factsText)) {
+    violations.push('cita_sin_registrar');
+    status = 'BLOCKED';
+  }
+
   if (status === 'BLOCKED') return { status, messages: [], violations };
 
-  // 5) Correcciones automáticas: emojis de más y mensajes largos.
+  // 6) Correcciones automáticas: emojis de más y mensajes largos.
   const maxEmojis = input.maxEmojisPerMessage ?? 1;
   let messages = splitMessages(reply);
   messages = messages.map((m) => {

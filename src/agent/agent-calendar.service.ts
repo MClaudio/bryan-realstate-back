@@ -61,6 +61,20 @@ const ecParts = (ms: number) => {
     min: d.getUTCHours() * 60 + d.getUTCMinutes(),
   };
 };
+/**
+ * La visita entra completa en el horario de visitas de ese día y no cae en un día no laborable
+ * (la misma regla con la que consultar_disponibilidad arma las opciones).
+ */
+export const withinVisitHours = (
+  t: number,
+  durMs: number,
+  rules: { hours: Record<string, [string, string][]>; nonWorking: Set<string> },
+): boolean => {
+  const { ymd, dow } = ecParts(t);
+  if (rules.nonWorking.has(ymd)) return false;
+  return (rules.hours[String(dow)] ?? []).some(([from, to]) => t >= ecToUtc(ymd, from) && t + durMs <= ecToUtc(ymd, to));
+};
+
 const fmt = (ms: number) =>
   new Date(ms).toLocaleString('es-EC', {
     timeZone: 'America/Guayaquil',
@@ -178,6 +192,7 @@ export class AgentCalendarService {
     const valid =
       Number.isFinite(t) &&
       t >= Date.now() + rules.minNoticeHours * 3600000 &&
+      withinVisitHours(t, durMs, rules) &&
       !blockedByClient(t, rules.prefs);
     if (!valid) {
       return {

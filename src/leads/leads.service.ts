@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { IdentityKind, LeadStage, NotificationActionType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClientsService } from '../clients/clients.service';
@@ -29,6 +29,8 @@ const LIST_INCLUDE = {
 /** Gestión del embudo de captación (módulo "Leads"). */
 @Injectable()
 export class LeadsService {
+  private readonly logger = new Logger(LeadsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly clients: ClientsService,
@@ -257,6 +259,22 @@ export class LeadsService {
     }
     await this.core.addEvent(id, 'cliente_creado', { clientId, existente: !!existing }, `usuario:${userId}`);
     return { clientId, existing: !!existing };
+  }
+
+  /**
+   * Elimina el lead. Sus eventos se borran en cascada; conversaciones, mensajes, comentarios, citas y avisos
+   * se conservan sin lead (la base los desvincula). Se quitan también las notificaciones que enlazan al lead,
+   * para no dejar enlaces rotos. Si la persona vuelve a escribir, se crea un lead nuevo.
+   */
+  async remove(id: string, userId: string) {
+    const lead = await this.prisma.lead.findUnique({ where: { id }, select: { id: true, refCode: true } });
+    if (!lead) throw new NotFoundException('Lead no encontrado');
+    await this.prisma.$transaction([
+      this.prisma.notification.deleteMany({ where: { entityType: 'lead', entityId: id } }),
+      this.prisma.lead.delete({ where: { id } }),
+    ]);
+    this.logger.log(`Lead ${lead.refCode} eliminado por usuario:${userId}`);
+    return { deleted: true, id };
   }
 
   async exportCsv(q: ListLeadsQuery): Promise<string> {

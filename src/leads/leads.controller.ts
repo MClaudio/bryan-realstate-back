@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../profiles/permissions.guard';
 import { RequirePermission } from '../profiles/require-permission.decorator';
@@ -49,5 +49,12 @@ export class LeadsController {
   @RequirePermission('leads', 'edit', { orActions: ['create'] })
   convert(@Req() req: AuthReq, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ConvertLeadDto) {
     return this.leads.convert(id, dto, req.user.userId);
+  }
+
+  /** Elimina el lead y su historial de eventos. Las conversaciones y los mensajes se conservan sin lead. */
+  @Delete(':id')
+  @RequirePermission('leads', 'delete')
+  remove(@Req() req: AuthReq, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.leads.remove(id, req.user.userId);
   }
 }
