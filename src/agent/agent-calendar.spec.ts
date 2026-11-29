@@ -6,7 +6,24 @@ jest.mock('../google-calendar/appointment-google-sync.service', () => ({
   googleErrorText: (e: unknown) => String(e),
 }));
 
-import { AgentCalendarService, withinVisitHours } from './agent-calendar.service';
+import { AgentCalendarService, parseVisitStart, withinVisitHours } from './agent-calendar.service';
+
+describe('parseVisitStart: hora sin zona = hora de Ecuador', () => {
+  it('"2026-11-30T10:30:00" (lo que mandó el agente el 29/11/2026) es 10:30 en Ecuador = 15:30 UTC', () => {
+    expect(new Date(parseVisitStart('2026-11-30T10:30:00')).toISOString()).toBe('2026-11-30T15:30:00.000Z');
+    expect(new Date(parseVisitStart('2026-11-30T10:30')).toISOString()).toBe('2026-11-30T15:30:00.000Z');
+  });
+
+  it('con zona se respeta: el inicio exacto de consultar_disponibilidad no cambia', () => {
+    expect(new Date(parseVisitStart('2026-11-30T15:30:00.000Z')).toISOString()).toBe('2026-11-30T15:30:00.000Z');
+    expect(new Date(parseVisitStart('2026-11-30T10:30:00-05:00')).toISOString()).toBe('2026-11-30T15:30:00.000Z');
+  });
+
+  it('basura: NaN (book responde horario_no_valido)', () => {
+    expect(Number.isNaN(parseVisitStart('lunes 10:30'))).toBe(true);
+    expect(Number.isNaN(parseVisitStart(undefined))).toBe(true);
+  });
+});
 
 describe('AgentCalendarService.book: propiedad de la cita', () => {
   const claims = { sub: 'conversation' as const, lid: 'lead-1', cid: 'conv-1', iat: 0, exp: 0 };

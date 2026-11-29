@@ -82,7 +82,10 @@ const BOOKING_CLAIMS = [
   /\b(te\s+)?(la|lo)\s+dejo\b[^.!?]{0,40}\b(visita|cita|horario)\b/,
   /\bqueda\s+confirmad[ao]\b/,
 ];
-const NOT_A_CLAIM = /\bpara\s+(dejar|que|agendar|reservar|confirmar|separar)\b|\b(falta|faltaria|necesito|antes\s+de)\b/;
+// También con pronombre pegado ("para dejarte", "para agendartela") y las frases condicionales: la cita depende de
+// un dato que todavía falta ("apenas me compartas…", "en cuanto me pases…", "una vez que me confirmes…").
+const NOT_A_CLAIM =
+  /\bpara\s+(dejar|que|agendar|reservar|confirmar|separar)\w*\b|\b(falta|faltan|faltaria|necesito|antes\s+de|apenas|en\s+cuanto|una\s+vez\s+que|cuando\s+me|si\s+me)\b|\b(compartas|compartes|envies|pases|confirmes|escribas|mandes)\b/;
 
 /** ¿La respuesta da por agendada una visita? */
 export const claimsBooking = (reply: string): boolean =>

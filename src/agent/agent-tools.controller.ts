@@ -11,6 +11,7 @@ import type { ConversationClaims } from './conversation-token';
 import { ConversationTokenGuard } from './conversation-token.guard';
 import { allowedHosts } from './allowed-hosts';
 import { validateReply } from './reply-validator';
+import { fallbackText } from './fallback-message';
 import {
   AlertsPreferenceDto,
   CompanyInfoDto,
@@ -28,8 +29,6 @@ import {
 
 type Req = { conversation: ConversationClaims };
 
-const DEFAULT_FALLBACK =
-  'Déjame confirmarlo con un asesor para no darte un dato incorrecto 🙌 En un momento te escribe.';
 
 /**
  * Herramientas del agente de ventas (BRE-31). Todas por POST, con JWT de transporte (n8n) y
@@ -176,8 +175,7 @@ export class AgentToolsController {
       await this.redis.del(streakKey).catch(() => undefined);
     }
 
-    const guide = (settings?.guideMessages ?? {}) as Record<string, string>;
-    const fallback = guide.no_data || DEFAULT_FALLBACK;
+    const fallback = fallbackText(settings?.guideMessages);
     await this.prisma.aiReplyAudit.create({
       data: {
         conversationId: cid,

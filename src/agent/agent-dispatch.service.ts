@@ -25,6 +25,7 @@ import { AgentToolsService } from './agent-tools.service';
 import { signConversationToken } from './conversation-token';
 import { ClientProfile, ContactPreferences, preferencesSummary, renderProfile } from './client-profile';
 import { allowedHosts } from './allowed-hosts';
+import { FALLBACK_HISTORY_NOTE, isFallbackMessage } from './fallback-message';
 import { whenLabel } from '../outreach/outreach-rules';
 
 const QUEUE = 'agent-dispatch';
@@ -220,7 +221,11 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
             : m.senderType === MessageSender.BOT
               ? 'asistente'
               : 'asesor',
-        text: m.content ?? '',
+        // El mensaje de respaldo ("te paso con un asesor") va marcado: no fue un traspaso real.
+        text:
+          m.senderType === MessageSender.BOT && isFallbackMessage(m.content, settings?.guideMessages)
+            ? `${FALLBACK_HISTORY_NOTE} ${m.content ?? ''}`
+            : m.content ?? '',
         sentAt: m.sentAt,
       })),
       lastBotMessage: [...history].reverse().find((m) => m.senderType === MessageSender.BOT)?.content ?? null,

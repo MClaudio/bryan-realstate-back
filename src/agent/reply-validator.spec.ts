@@ -143,6 +143,27 @@ describe('validateReply: cifras dichas en turnos anteriores', () => {
   });
 });
 
+describe('validateReply: pedir los datos para agendar no es dar la cita por agendada', () => {
+  const faltan = { ok: false, motivo: 'faltan_datos', faltan: 'nombre, telefono_whatsapp' };
+  const run = (reply: string) => validateReply({ reply, facts: [faltan], allowedHosts: HOSTS });
+
+  it.each([
+    // Respuesta real bloqueada el 29/11/2026 (conversación de Instagram)
+    '¡Perfecto! Te reservo esa opción apenas me compartas tu nombre y tu número de WhatsApp para dejarte la visita lista 😊\n\n¿Me los envías, por favor?',
+    'Para dejarte la visita lista solo necesito tu nombre.',
+    'En cuanto me pases tu WhatsApp te dejo la visita agendada.',
+    'Apenas me compartas tu nombre, te reservo el lunes a las 10:30.',
+    'Una vez que me confirmes tu número, la visita queda agendada.',
+  ])('no se bloquea: %s', (reply) => {
+    expect(run(reply).violations).not.toContain('cita_sin_registrar');
+  });
+
+  it('sigue bloqueando la cita dada por hecha sin registrarla', () => {
+    expect(run('¡Listo! Tu visita quedó agendada para el lunes.').violations).toContain('cita_sin_registrar');
+    expect(run('Te reservé el lunes a las 10:30, nos vemos.').violations).toContain('cita_sin_registrar');
+  });
+});
+
 describe('validateReply: los códigos son internos y nunca llegan al cliente', () => {
   const tool = { codigo: '01', tipo: 'Terreno', sector: 'Vicente Peña Reyes', canton: 'Gualaceo', precio_usd: 150000 };
   const run = (reply: string, facts: unknown[] = [tool]) => validateReply({ reply, facts, allowedHosts: HOSTS });

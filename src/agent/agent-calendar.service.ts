@@ -75,6 +75,17 @@ export const withinVisitHours = (
   return (rules.hours[String(dow)] ?? []).some(([from, to]) => t >= ecToUtc(ymd, from) && t + durMs <= ecToUtc(ymd, to));
 };
 
+/**
+ * Inicio de la visita que manda el agente. Sin zona horaria ("2026-11-30T10:30:00") es hora de Ecuador: el agente
+ * la arma con lo que leyó en el historial (que es solo texto, sin el campo inicio exacto de consultar_disponibilidad)
+ * y el servidor la leería como UTC (05:30 en Ecuador). Con zona (Z o ±hh:mm) se respeta tal cual.
+ */
+export const parseVisitStart = (raw: string | null | undefined): number => {
+  const s = String(raw ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(s)) return Date.parse(`${s}-05:00`);
+  return Date.parse(s);
+};
+
 const fmt = (ms: number) =>
   new Date(ms).toLocaleString('es-EC', {
     timeZone: 'America/Guayaquil',
@@ -186,7 +197,7 @@ export class AgentCalendarService {
     }
 
     const rules = this.toRules(check.reglas_agenda);
-    const t = Date.parse(input.inicio);
+    const t = parseVisitStart(input.inicio);
     const durMs = rules.durMin * 60000;
     const marginMs = rules.marginMin * 60000;
     const valid =
