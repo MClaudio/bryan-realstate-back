@@ -960,6 +960,9 @@ model Conversation {
   status                 ConversationStatus @default(PENDING)
   assigneeName           String?            @map("assignee_name")
   botPaused              Boolean            @default(false) @map("bot_paused")
+  /// Chatwoot: la etiqueta "humano" estaba puesta la última vez que se vio la conversación. La etiqueta pausa
+  /// al bot cuando APARECE; si el equipo lo reactiva desde la plataforma, la etiqueta que ya estaba no lo re-pausa.
+  humanLabel             Boolean            @default(false) @map("human_label")
   lastMessageAt          DateTime?          @map("last_message_at")
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
@@ -998,6 +1001,10 @@ model Appointment {
   startsAt        DateTime          @map("starts_at")
   endsAt          DateTime          @map("ends_at")
   googleEventId   String?           @unique @map("google_event_id")
+  /// La cita se registró sin evento en Google Calendar (Google no respondió): la crea la sincronización programada
+  googleSyncPending Boolean         @default(false) @map("google_sync_pending")
+  /// Último error al crear el evento en Google (sin tokens)
+  googleSyncError String?           @map("google_sync_error")
   status          AppointmentStatus @default(AGENDADA)
   /// "Ya resuelto" (enviado u omitido por ventana/teléfono); el detalle queda en lead_events
   reminder24hSent Boolean           @default(false) @map("reminder_24h_sent")

@@ -171,7 +171,8 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         replyVia: isEvolution ? 'EVOLUTION' : 'CHATWOOT_BOT',
         chatwootConversationId: conversation.chatwootConversationId,
         evolutionInstance: isEvolution ? line?.evolutionInstance ?? null : null,
-        phone: lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : null,
+        // Por Messenger/Instagram: el WhatsApp que dio el cliente (guardar_datos_cliente → phone).
+        phone: lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : lead.client?.phone || null,
         isMessengerOrInstagram:
           conversation.channel === LeadChannel.MESSENGER || conversation.channel === LeadChannel.INSTAGRAM,
       },

@@ -1,12 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { AppointmentStatus } from '@prisma/client';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { AgentToolsService } from './agent-tools.service';
+import { AppointmentGoogleSyncService, googleErrorText } from './appointment-google-sync.service';
 import type { ConversationClaims } from './conversation-token';
 
 /**
  * Agenda de visitas para el asistente de WhatsApp.
  * Portado desde los flujos n8n BRE-T-CAL-01 (disponibilidad) y BRE-T-CAL-02 (agendar):
  * misma lógica de horarios, margen, anticipación y restricciones del cliente.
+ *
+ * La plataforma es la fuente de verdad: lo ocupado son las citas de la base de datos más, si responde,
+ * Google Calendar (bloqueos y eventos del asesor). Si Google no responde, se agenda igual con la base de
+ * datos y el evento lo crea después la sincronización programada (AppointmentGoogleSyncService).
  */
 
 // America/Guayaquil: UTC-5 sin horario de verano.
@@ -98,6 +105,8 @@ export class AgentCalendarService {
   constructor(
     private readonly tools: AgentToolsService,
     private readonly calendar: GoogleCalendarService,
+    private readonly prisma: PrismaService,
+    private readonly googleSync: AppointmentGoogleSyncService,
   ) {}
 
   /** Hasta 3 opciones de visita en los próximos 8 días desde `dia` (o desde hoy). */
@@ -144,7 +153,8 @@ export class AgentCalendarService {
             nota: 'No hay horarios libres en los próximos días con las reglas de agenda. No inventes horarios: ofrece pasar con un asesor.',
           };
     } catch (error) {
-      this.logger.warn(`Disponibilidad no disponible: ${(error as Error).message}`);
+      // Solo llega aquí un fallo de la propia plataforma: Google ya no corta la disponibilidad (ver busyIntervals).
+      this.logger.warn(`Disponibilidad no disponible: ${googleErrorText(error)}`);
       return { opciones: [], motivo: 'agenda_no_disponible', nota: NO_AGENDA_NOTE };
     }
   }
@@ -177,61 +187,29 @@ export class AgentCalendarService {
       };
     }
 
-    let eventId: string;
-    let code = input.codigo || 'por confirmar';
-    try {
-      const busy = await this.busyIntervals(new Date(t - marginMs), new Date(t + durMs + marginMs));
-      if (clashes(t, durMs, marginMs, busy)) {
-        return {
-          ok: false,
-          motivo: 'horario_ocupado',
-          nota: 'Ese horario se acaba de ocupar. Discúlpate con naturalidad y vuelve a usar consultar_disponibilidad.',
-        };
-      }
-
-      const property = await this.tools.propertyDetail(input.codigo || check.propiedad_interes || '');
-      const p = 'codigo' in property ? property : null;
-      code = p?.codigo || input.codigo || 'por confirmar';
-
-      const cli = check.cliente;
-      const description = [
-        'Visita agendada por el asistente de WhatsApp.',
-        `Cliente: ${cli.nombre ?? '—'}`,
-        `Teléfono: ${cli.telefono ?? '—'}`,
-        `Correo: ${cli.correo ?? '—'}`,
-        `Propiedad: ${code}${p?.canton ? ` (${p.tipo}, ${p.canton})` : ''}`,
-        p?.ubicacion_maps ? `Ubicación: ${p.ubicacion_maps}` : null,
-        '',
-        `[tipo:Visita][propiedad:${code}]`,
-      ]
-        .filter((line): line is string => line !== null)
-        .join('\n');
-
-      const event = await this.calendar.createEvent({
-        summary: `Visita ${code} — ${cli.nombre || cli.telefono || 'Cliente'}`,
-        description,
-        location: p?.ubicacion_maps ?? undefined,
-        start: new Date(t),
-        end: new Date(t + durMs),
-      });
-      eventId = event.id;
-    } catch (error) {
-      this.logger.warn(`No se pudo agendar en Google Calendar: ${(error as Error).message}`);
-      return { ok: false, motivo: 'agenda_no_disponible', nota: NO_AGENDA_NOTE };
+    const busy = await this.busyIntervals(new Date(t - marginMs), new Date(t + durMs + marginMs));
+    if (clashes(t, durMs, marginMs, busy)) {
+      return {
+        ok: false,
+        motivo: 'horario_ocupado',
+        nota: 'Ese horario se acaba de ocupar. Discúlpate con naturalidad y vuelve a usar consultar_disponibilidad.',
+      };
     }
 
-    try {
-      await this.tools.registerAppointment(claims, {
-        googleEventId: eventId,
-        startsAt: new Date(t).toISOString(),
-        endsAt: new Date(t + durMs).toISOString(),
-        propertyCode: code === 'por confirmar' ? undefined : code,
-      });
-    } catch (error) {
-      // Sin registro en la plataforma el evento quedaría huérfano: se borra.
-      await this.calendar.deleteEvent(eventId).catch(() => undefined);
-      throw error;
-    }
+    const property = await this.tools.propertyDetail(input.codigo || check.propiedad_interes || '');
+    const p = 'codigo' in property ? property : null;
+    const code = p?.codigo || input.codigo || 'por confirmar';
+
+    // 1) La cita se registra en la plataforma (fuente de verdad), sin depender de Google.
+    const { appointmentId } = await this.tools.registerAppointment(claims, {
+      googleEventId: null,
+      startsAt: new Date(t).toISOString(),
+      endsAt: new Date(t + durMs).toISOString(),
+      propertyCode: code === 'por confirmar' ? undefined : code,
+    });
+
+    // 2) El evento de Google se intenta ahora; si Google no responde, queda pendiente y se crea después.
+    await this.googleSync.sync(appointmentId);
 
     return {
       ok: true,
@@ -251,8 +229,26 @@ export class AgentCalendarService {
     };
   }
 
+  /**
+   * Lo ocupado: las citas vigentes de la plataforma (incluidas las que aún no llegan a Google) más lo que
+   * diga Google Calendar. Si Google no responde, se sigue solo con la base de datos.
+   */
   private async busyIntervals(timeMin: Date, timeMax: Date): Promise<Busy[]> {
-    const intervals = await this.calendar.freeBusy(timeMin, timeMax);
-    return intervals.map((b) => ({ s: Date.parse(b.start), e: Date.parse(b.end) }));
+    const appointments = await this.prisma.appointment.findMany({
+      where: {
+        status: { in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA] },
+        startsAt: { lt: timeMax },
+        endsAt: { gt: timeMin },
+      },
+      select: { startsAt: true, endsAt: true },
+    });
+    const busy: Busy[] = appointments.map((a) => ({ s: a.startsAt.getTime(), e: a.endsAt.getTime() }));
+    try {
+      const intervals = await this.calendar.freeBusy(timeMin, timeMax);
+      busy.push(...intervals.map((b) => ({ s: Date.parse(b.start), e: Date.parse(b.end) })));
+    } catch (error) {
+      this.logger.warn(`Google Calendar no respondió; disponibilidad solo con las citas de la plataforma: ${googleErrorText(error)}`);
+    }
+    return busy;
   }
 }

@@ -8,7 +8,14 @@ import { BLOCK_START } from './client-profile';
 
 const claims = { sub: 'conversation' as const, lid: 'lead-1', cid: 'conv-1', iat: 0, exp: 0 };
 
-const makeWorld = (over: { clientId?: string | null; message?: Record<string, unknown> | null } = {}) => {
+const makeWorld = (
+  over: {
+    clientId?: string | null;
+    message?: Record<string, unknown> | null;
+    identity?: { kind: IdentityKind; externalId: string };
+    existingClientByPhone?: { id: string } | null;
+  } = {},
+) => {
   const state = {
     lead: {
       id: 'lead-1',
@@ -22,10 +29,10 @@ const makeWorld = (over: { clientId?: string | null; message?: Record<string, un
       contactPreferences: null as unknown,
       stage: LeadStage.NUEVO,
       assignedUserId: 'user-1',
-      identity: { kind: IdentityKind.PHONE, externalId: '+593987654321' },
+      identity: over.identity ?? { kind: IdentityKind.PHONE, externalId: '+593987654321' },
       client: over.clientId
-        ? { id: over.clientId, firstName: 'Juan', lastName: '', email: null, notes: 'Nota del asesor.', interestDescription: 'Texto manual.', contactPreferences: null }
-        : null,
+        ? { id: over.clientId, firstName: 'Juan', lastName: '', email: null, phone: '+593987654321', notes: 'Nota del asesor.', interestDescription: 'Texto manual.', contactPreferences: null }
+        : (null as Record<string, unknown> | null),
       property: null,
     },
     createdClient: null as Record<string, unknown> | null,
@@ -49,7 +56,9 @@ const makeWorld = (over: { clientId?: string | null; message?: Record<string, un
         return state.lead;
       }),
     },
+    leadCaptureSettings: { findFirst: jest.fn(async () => null) },
     client: {
+      findFirst: jest.fn(async () => over.existingClientByPhone ?? null),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         state.createdClient = data;
         return { id: 'client-new' };
@@ -129,5 +138,38 @@ describe('AgentToolsService.saveLeadData', () => {
     const res = await service.saveLeadData(claims, { evidenceMessageId: 'm1', email: 'juan@' });
     expect(res).toMatchObject({ ok: false, error: 'correo_invalido' });
     expect(prisma.lead.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentToolsService: WhatsApp dado por Messenger/Instagram', () => {
+  const messenger = { kind: IdentityKind.MESSENGER_PSID, externalId: '35971728779137764' };
+
+  it('guarda el número como teléfono del cliente (no como interés) y ya no falta para agendar', async () => {
+    const { service, state } = makeWorld({ identity: messenger });
+    const res = await service.saveLeadData(claims, { evidenceMessageId: 'm1', firstName: 'Martín', phone: '0978781341' });
+    expect(state.createdClient).toMatchObject({ firstName: 'Martín', phone: '+593978781341' });
+    expect(res).toMatchObject({ ok: true, faltan: [], guardado: { telefono_whatsapp: '+593978781341' } });
+  });
+
+  it('si ya existe un cliente con ese WhatsApp, lo vincula en lugar de duplicarlo', async () => {
+    const { service, state, prisma } = makeWorld({ identity: messenger, existingClientByPhone: { id: 'client-7' } });
+    await service.saveLeadData(claims, { evidenceMessageId: 'm1', firstName: 'Martín', phone: '+593 97 878 1341' });
+    expect(prisma.client.create).not.toHaveBeenCalled();
+    expect(state.leadUpdates.at(-1)).toMatchObject({ client: { connect: { id: 'client-7' } } });
+  });
+
+  it('rechaza un número inválido sin guardar', async () => {
+    const { service, prisma } = makeWorld({ identity: messenger });
+    const res = await service.saveLeadData(claims, { evidenceMessageId: 'm1', firstName: 'Martín', phone: '123' });
+    expect(res).toMatchObject({ ok: false, error: 'telefono_invalido' });
+    expect(prisma.lead.update).not.toHaveBeenCalled();
+  });
+
+  it('bookingCheck usa el teléfono del cliente cuando el chat es de Messenger', async () => {
+    const { service, state } = makeWorld({ identity: messenger });
+    state.lead.firstName = 'Martín';
+    expect(await service.bookingCheck(claims)).toMatchObject({ listo: false, faltan: ['telefono_whatsapp'] });
+    state.lead.client = { id: 'c1', firstName: 'Martín', lastName: '', email: null, phone: '+593978781341' };
+    expect(await service.bookingCheck(claims)).toMatchObject({ listo: true, cliente: { telefono: '+593978781341' } });
   });
 });

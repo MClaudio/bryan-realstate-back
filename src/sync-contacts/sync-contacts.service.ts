@@ -708,6 +708,47 @@ export class SyncContactsService implements OnModuleInit {
             const message = error instanceof Error ? error.message : 'Unknown error';
             this.logger.error(`Scheduled sync failed: ${message}`);
         }
+
+        // Clientes guardados en la plataforma que no llegaron a Google (Google no respondió al crearlos).
+        await this.retryPendingClientsToGoogle();
+    }
+
+    /**
+     * Sube a Google Contacts los clientes que quedaron sin googleContactId. El cliente siempre se guarda primero
+     * en la base de datos (syncClientToGoogle no lanza); aquí se reintenta. Si Google sigue sin responder, se
+     * corta el lote y se prueba en el próximo ciclo.
+     */
+    async retryPendingClientsToGoogle(batch = 25): Promise<{ synced: number; pending: number }> {
+        const pending = await this.prisma.client.findMany({
+            where: { googleContactId: null },
+            orderBy: { createdAt: 'asc' },
+            take: batch,
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true,
+                interestDescription: true,
+                googleContactId: true,
+            },
+        });
+        let synced = 0;
+        let attempted = 0;
+        for (const client of pending) {
+            if (!normalizeEmail(client.email) && !normalizePhone(client.phone)) continue;
+            attempted += 1;
+            const result = await this.syncClientToGoogle(client);
+            if (result.synced || result.reason === 'Duplicate in Google detected') {
+                synced += 1;
+                continue;
+            }
+            break;
+        }
+        if (attempted) {
+            this.logger.log(`Pending clients -> Google: ${synced}/${attempted} synced`);
+        }
+        return { synced, pending: pending.length };
     }
 
     async googleTokenKeepAliveCron() {

@@ -363,14 +363,18 @@ export class GoogleAuthService implements OnModuleInit {
   }
 
   private async handleInvalidGrantError(error: unknown): Promise<boolean> {
+    // OAuth devuelve data.error como texto ("invalid_grant"); las APIs (Calendar, People) lo devuelven como
+    // objeto { code, message, status }. Se aceptan los dos para no esconder el error real.
     const gaxiosError = error as {
-      message?: string;
-      response?: { data?: { error?: string; error_description?: string } };
+      message?: unknown;
+      response?: { data?: { error?: unknown; error_description?: unknown } };
     };
+    const text = (v: unknown): string =>
+      typeof v === 'string' ? v : v && typeof v === 'object' && 'status' in v ? String((v as { status: unknown }).status) : '';
 
-    const message = gaxiosError.message?.toLowerCase() ?? '';
-    const responseError = gaxiosError.response?.data?.error?.toLowerCase() ?? '';
-    const responseDescription = gaxiosError.response?.data?.error_description?.toLowerCase() ?? '';
+    const message = text(gaxiosError.message).toLowerCase();
+    const responseError = text(gaxiosError.response?.data?.error).toLowerCase();
+    const responseDescription = text(gaxiosError.response?.data?.error_description).toLowerCase();
 
     const isInvalidGrant =
       message.includes('invalid_grant') ||
@@ -386,7 +390,7 @@ export class GoogleAuthService implements OnModuleInit {
       where: { provider: 'google' },
       data: {
         needsReauth: true,
-        lastError: gaxiosError.response?.data?.error_description ?? gaxiosError.message ?? 'invalid_grant',
+        lastError: text(gaxiosError.response?.data?.error_description) || text(gaxiosError.message) || 'invalid_grant',
       },
     });
     return true;

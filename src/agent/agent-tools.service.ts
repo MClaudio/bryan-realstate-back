@@ -28,15 +28,9 @@ import {
   sanitizePreferences,
   upsertAssistantBlock,
 } from './client-profile';
+import { TYPE_LABEL } from './property-labels';
+import { toE164 } from '../lead-capture/utils/phone';
 
-const TYPE_LABEL: Record<PropertyType, string> = {
-  Casa: 'Casa',
-  Terreno: 'Terreno',
-  Casa_y_terreno: 'Casa y terreno',
-  Departamento: 'Departamento',
-  Finca: 'Finca',
-  Lote: 'Lote',
-};
 
 const PUBLIC_PROPERTY_SELECT = {
   id: true,
@@ -91,6 +85,8 @@ export interface SaveLeadDataInput {
   firstName?: string;
   lastName?: string;
   email?: string;
+  /** WhatsApp dado por el cliente cuando escribe por Messenger/Instagram. */
+  phone?: string;
   evidenceMessageId: string;
   interestFacts?: InterestFact[];
   contactRestriction?: { text: string; preferences?: ContactPreferences };
@@ -237,6 +233,14 @@ export class AgentToolsService {
     return lead;
   }
 
+  /**
+   * Teléfono de WhatsApp del lead: el del chat si escribe por WhatsApp; si escribe por Messenger/Instagram,
+   * el que dio y quedó en su cliente (guardar_datos_cliente → phone).
+   */
+  private leadPhone(lead: { identity: { kind: IdentityKind; externalId: string }; client: { phone: string } | null }) {
+    return lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : lead.client?.phone || null;
+  }
+
   async saveLeadData(claims: ConversationClaims, input: SaveLeadDataInput) {
     const quote = await this.evidence(claims, input.evidenceMessageId);
     const lead = await this.loadLead(claims);
@@ -244,6 +248,15 @@ export class AgentToolsService {
     const email = input.email?.trim().toLowerCase();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       return { ok: false, error: 'correo_invalido', nota: 'El correo no parece válido; pídelo de nuevo con amabilidad.' };
+    }
+    // WhatsApp dado por Messenger/Instagram (en un chat de WhatsApp el teléfono ya es la identidad).
+    const givenPhone = input.phone?.trim() ? toE164(input.phone) : null;
+    if (input.phone?.trim() && !givenPhone) {
+      return {
+        ok: false,
+        error: 'telefono_invalido',
+        nota: 'El número no parece válido. Pídelo de nuevo con amabilidad, por ejemplo 09XXXXXXXX.',
+      };
     }
 
     const { profile, changed } = mergeProfile(lead.profile as ClientProfile | null, input.interestFacts ?? []);
@@ -274,11 +287,22 @@ export class AgentToolsService {
     };
 
     // Client: se crea al tener nombre + teléfono; si ya existe, se actualiza.
-    const phone = lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : null;
+    const knownPhone = this.leadPhone(lead);
+    const phone = knownPhone ?? givenPhone;
+    const newPhone = !knownPhone && !!givenPhone;
     let clientId = lead.clientId;
-    const needsClientWrite = profileChanged || !!preferences || !!email || !!input.firstName || !!input.lastName;
+    const needsClientWrite =
+      profileChanged || !!preferences || !!email || !!input.firstName || !!input.lastName || newPhone;
 
-    if (!clientId && firstName && phone && needsClientWrite) {
+    // Por Messenger/Instagram: si ya hay un cliente con ese WhatsApp, se vincula en lugar de duplicarlo.
+    const existingByPhone =
+      !clientId && newPhone && firstName ? await this.prisma.client.findFirst({ where: { phone: givenPhone! } }) : null;
+    if (existingByPhone) {
+      clientId = existingByPhone.id;
+      leadData.client = { connect: { id: existingByPhone.id } };
+      await this.prisma.contactIdentity.update({ where: { id: lead.identityId }, data: { clientId: existingByPhone.id } });
+      await this.core.addEvent(lead.id, 'cliente_vinculado', { clientId: existingByPhone.id, por: 'telefono' }, 'bot');
+    } else if (!clientId && firstName && phone && needsClientWrite) {
       const client = await this.prisma.client.create({
         data: {
           firstName,
@@ -320,12 +344,18 @@ export class AgentToolsService {
     }
 
     await this.prisma.lead.update({ where: { id: lead.id }, data: leadData });
-    if (changed.length || preferences || input.firstName || email) {
+    if (changed.length || preferences || input.firstName || email || newPhone) {
       await this.core.addEvent(
         lead.id,
         'dato_capturado',
         {
-          campos: [...changed, ...(preferences ? ['restriccion_contacto'] : []), ...(input.firstName ? ['nombre'] : []), ...(email ? ['correo'] : [])],
+          campos: [
+            ...changed,
+            ...(preferences ? ['restriccion_contacto'] : []),
+            ...(input.firstName ? ['nombre'] : []),
+            ...(email ? ['correo'] : []),
+            ...(newPhone ? ['telefono_whatsapp'] : []),
+          ],
           evidencia: input.evidenceMessageId,
         },
         'bot',
@@ -333,10 +363,20 @@ export class AgentToolsService {
     }
     if (profileChanged && clientId) await this.recommendations.enqueueClient(clientId);
 
+    const savedPhone = clientId ? phone : knownPhone;
     return {
       ok: true,
-      guardado: { nombre: firstName, apellido: lastName, correo: email ?? lead.email ?? null, perfil: renderProfile(profile) },
-      faltan: [!firstName ? 'nombre' : null, !phone ? 'telefono_whatsapp' : null].filter(Boolean),
+      guardado: {
+        nombre: firstName,
+        apellido: lastName,
+        correo: email ?? lead.email ?? null,
+        telefono_whatsapp: savedPhone,
+        perfil: renderProfile(profile),
+      },
+      faltan: [!firstName ? 'nombre' : null, !savedPhone ? 'telefono_whatsapp' : null].filter(Boolean),
+      ...(newPhone && !firstName
+        ? { nota: 'El número queda guardado cuando tengas su nombre: pídelo y vuelve a usar guardar_datos_cliente con nombre y phone.' }
+        : {}),
     };
   }
 
@@ -345,7 +385,7 @@ export class AgentToolsService {
   async bookingCheck(claims: ConversationClaims) {
     const lead = await this.loadLead(claims);
     const settings = await this.prisma.leadCaptureSettings.findFirst();
-    const phone = lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : null;
+    const phone = this.leadPhone(lead);
     const firstName = lead.firstName ?? lead.client?.firstName ?? null;
     return {
       listo: !!firstName && !!phone,
@@ -370,7 +410,8 @@ export class AgentToolsService {
 
   async registerAppointment(
     claims: ConversationClaims,
-    input: { googleEventId: string; startsAt: string; endsAt: string; propertyCode?: string },
+    /** Sin googleEventId: Google no respondió; la cita queda pendiente de sincronizar (AppointmentGoogleSyncService). */
+    input: { googleEventId?: string | null; startsAt: string; endsAt: string; propertyCode?: string },
   ) {
     const lead = await this.loadLead(claims);
     const property = input.propertyCode
@@ -383,41 +424,43 @@ export class AgentToolsService {
     const endsAt = new Date(input.endsAt);
     if (!(startsAt < endsAt)) throw new BadRequestException('Rango de cita inválido');
 
+    const base = {
+      leadId: lead.id,
+      clientId: lead.clientId,
+      propertyId: property?.id ?? lead.propertyId,
+      startsAt,
+      endsAt,
+      status: AppointmentStatus.AGENDADA,
+      createdBy: 'bot',
+    };
+    const googleEventId = input.googleEventId || null;
     // Si el mismo evento cambia de hora, los recordatorios se vuelven a programar.
-    const previous = await this.prisma.appointment.findUnique({
-      where: { googleEventId: input.googleEventId },
-      select: { startsAt: true },
-    });
+    const previous = googleEventId
+      ? await this.prisma.appointment.findUnique({ where: { googleEventId }, select: { startsAt: true } })
+      : null;
     const moved = !!previous && previous.startsAt.getTime() !== startsAt.getTime();
-    const appointment = await this.prisma.appointment.upsert({
-      where: { googleEventId: input.googleEventId },
-      create: {
-        googleEventId: input.googleEventId,
-        leadId: lead.id,
-        clientId: lead.clientId,
-        propertyId: property?.id ?? lead.propertyId,
-        startsAt,
-        endsAt,
-        status: AppointmentStatus.AGENDADA,
-        createdBy: 'bot',
-      },
-      update: {
-        startsAt,
-        endsAt,
-        ...(moved
-          ? {
-              reminder24hSent: false,
-              reminder2hSent: false,
-              reminder24hAt: null,
-              reminder2hAt: null,
-              reminderError: null,
-              confirmedAt: null,
-              rescheduleRequestedAt: null,
-              status: AppointmentStatus.AGENDADA,
-            }
-          : {}),
-      },
-    });
+    const appointment = !googleEventId
+      ? await this.prisma.appointment.create({ data: { ...base, googleSyncPending: true } })
+      : await this.prisma.appointment.upsert({
+          where: { googleEventId },
+          create: { ...base, googleEventId },
+          update: {
+            startsAt,
+            endsAt,
+            ...(moved
+              ? {
+                  reminder24hSent: false,
+                  reminder2hSent: false,
+                  reminder24hAt: null,
+                  reminder2hAt: null,
+                  reminderError: null,
+                  confirmedAt: null,
+                  rescheduleRequestedAt: null,
+                  status: AppointmentStatus.AGENDADA,
+                }
+              : {}),
+          },
+        });
     await this.prisma.lead.update({
       where: { id: lead.id },
       data: {
@@ -482,8 +525,8 @@ export class AgentToolsService {
     if (!lead.clientId) {
       return {
         ok: false,
-        faltan: [!lead.firstName ? 'nombre' : null, lead.identity.kind !== IdentityKind.PHONE ? 'telefono_whatsapp' : null].filter(Boolean),
-        nota: 'Primero guarda el nombre (y el WhatsApp si escribe por Messenger/Instagram) con guardar_datos_cliente.',
+        faltan: [!lead.firstName ? 'nombre' : null, !this.leadPhone(lead) ? 'telefono_whatsapp' : null].filter(Boolean),
+        nota: 'Primero guarda el nombre (y el WhatsApp, en el campo phone, si escribe por Messenger/Instagram) con guardar_datos_cliente.',
       };
     }
     await this.prisma.client.update({

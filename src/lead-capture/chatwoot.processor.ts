@@ -38,21 +38,25 @@ const HUMAN_LABEL = 'humano';
 
 /**
  * ¿El bot queda pausado en una conversación de las bandejas de Meta?
- * - Etiqueta "humano" (la pone el asesor o el traspaso del agente): pausado.
+ * - La etiqueta "humano" pausa cuando APARECE (la pone el asesor o el traspaso del agente). Si el equipo
+ *   reactiva el bot desde la plataforma, la etiqueta que ya estaba no lo vuelve a pausar; para pausarlo
+ *   otra vez, se quita y se vuelve a poner, o se usa "Pausar asistente".
  * - Devuelta a "pending" o resuelta: el bot retoma (la próxima vez que el cliente escriba, responde).
- * - Cualquier otro estado (open, snoozed): sigue como estaba, y solo se mantiene pausado si un asesor
- *   respondió en la conversación. El estado "open" por sí solo NO pausa: Chatwoot crea las conversaciones
- *   abiertas cuando la bandeja no tiene bot, y las reabre así cuando el cliente vuelve a escribir.
+ * - Cualquier otro estado (open, snoozed): sigue como estaba. Una pausa vigente se mantiene solo si un asesor
+ *   respondió o la etiqueta sigue puesta. El estado "open" por sí solo NO pausa: Chatwoot crea las
+ *   conversaciones abiertas cuando la bandeja no tiene bot, y las reabre así cuando el cliente vuelve a escribir.
  */
 export function chatwootBotPaused(input: {
-  labels: string[];
+  labelPresent: boolean;
+  /** La etiqueta ya estaba la última vez que se vio la conversación. */
+  labelSeen: boolean;
   status: string | undefined;
   current: boolean;
   humanReplied: boolean;
 }): boolean {
-  if (input.labels.includes(HUMAN_LABEL)) return true;
+  if (input.labelPresent && !input.labelSeen) return true;
   if (input.status === 'pending' || input.status === 'resolved') return false;
-  return input.current && input.humanReplied;
+  return input.current && (input.humanReplied || input.labelPresent);
 }
 
 /**
@@ -254,7 +258,8 @@ export class ChatwootProcessor implements OnModuleInit {
         assigneeName: data.conversation.assigneeName ?? conversation.assigneeName,
         // Un humano respondió (no el bot): el bot se pausa en esta conversación.
         ...(senderType === MessageSender.AGENT ? { botPaused: true } : {}),
-        ...(incoming ? { botPaused: await this.isPausedByState(data, conversation.id, conversation.botPaused) } : {}),
+        ...(incoming ? { botPaused: await this.isPausedByState(data, conversation) } : {}),
+        humanLabel: (data.conversation.labels ?? []).includes(HUMAN_LABEL),
       },
     });
 
@@ -272,14 +277,18 @@ export class ChatwootProcessor implements OnModuleInit {
   }
 
   /** Ver chatwootBotPaused. Solo consulta los mensajes cuando hace falta confirmar una pausa vigente. */
-  private async isPausedByState(data: ChatwootEventData, conversationId: string, current: boolean): Promise<boolean> {
-    const labels = data.conversation.labels ?? [];
+  private async isPausedByState(
+    data: ChatwootEventData,
+    conversation: { id: string; botPaused: boolean; humanLabel: boolean },
+  ): Promise<boolean> {
+    const labelPresent = (data.conversation.labels ?? []).includes(HUMAN_LABEL);
     const status = data.conversation.status;
-    const needsCheck = current && !labels.includes(HUMAN_LABEL) && status !== 'pending' && status !== 'resolved';
+    const current = conversation.botPaused;
+    const needsCheck = current && !labelPresent && status !== 'pending' && status !== 'resolved';
     const humanReplied = needsCheck
-      ? (await this.prisma.message.count({ where: { conversationId, senderType: MessageSender.AGENT } })) > 0
+      ? (await this.prisma.message.count({ where: { conversationId: conversation.id, senderType: MessageSender.AGENT } })) > 0
       : false;
-    return chatwootBotPaused({ labels, status, current, humanReplied });
+    return chatwootBotPaused({ labelPresent, labelSeen: conversation.humanLabel, status, current, humanReplied });
   }
 
   private async handleConversationChange(data: ChatwootEventData): Promise<void | 'IGNORED'> {
@@ -287,13 +296,14 @@ export class ChatwootProcessor implements OnModuleInit {
       where: { chatwootConversationId: data.conversation.id },
     });
     if (!conversation) return 'IGNORED';
-    const paused = await this.isPausedByState(data, conversation.id, conversation.botPaused);
+    const paused = await this.isPausedByState(data, conversation);
     await this.prisma.conversation.update({
       where: { id: conversation.id },
       data: {
         status: STATUS[data.conversation.status] ?? conversation.status,
         assigneeName: data.conversation.assigneeName ?? conversation.assigneeName,
         botPaused: paused,
+        humanLabel: (data.conversation.labels ?? []).includes(HUMAN_LABEL),
       },
     });
     // El bot retoma (pending, resuelta o sin motivo para seguir pausado): también a nivel de lead.

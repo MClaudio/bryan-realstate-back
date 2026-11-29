@@ -57,6 +57,8 @@ export class SaveLeadDataDto extends AgentBaseDto {
   @IsOptional() @IsString() @MaxLength(80) firstName?: string;
   @IsOptional() @IsString() @MaxLength(80) lastName?: string;
   @IsOptional() @IsString() @MaxLength(160) email?: string;
+  /** WhatsApp que da el cliente cuando escribe por Messenger/Instagram (en WhatsApp ya se conoce). */
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => InterestFactDto)
   interestFacts?: InterestFactDto[];
   @IsOptional() @ValidateNested() @Type(() => ContactRestrictionDto)
