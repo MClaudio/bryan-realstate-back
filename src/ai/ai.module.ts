@@ -7,6 +7,7 @@ import { ClientCriteriaAiService } from './client-criteria-ai.service';
 import { OpenAiUsageService } from './openai-usage.service';
 import { PropertyAlertMessageAiService } from './property-alert-message-ai.service';
 import { AiController } from './ai.controller';
+import { ReplyAuditorAiService } from './reply-auditor-ai.service';
 
 @Module({
   imports: [ConfigModule.forFeature(aiConfig)],
@@ -17,7 +18,14 @@ import { AiController } from './ai.controller';
     ClientCriteriaAiService,
     OpenAiUsageService,
     PropertyAlertMessageAiService,
+    ReplyAuditorAiService,
   ],
-  exports: [ContactAiParserService, PropertyDescriptionAiService, ClientCriteriaAiService, PropertyAlertMessageAiService],
+  exports: [
+    ContactAiParserService,
+    PropertyDescriptionAiService,
+    ClientCriteriaAiService,
+    PropertyAlertMessageAiService,
+    ReplyAuditorAiService,
+  ],
 })
 export class AiModule {}

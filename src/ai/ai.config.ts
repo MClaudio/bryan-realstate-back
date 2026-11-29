@@ -34,6 +34,13 @@ export interface AiConfig {
     batchSize: number;
     timeoutMs: number;
   };
+  /** Auditor de las respuestas del agente de clientes (audita contra reglas fijas; no opina). */
+  replyAuditor: {
+    enabled: boolean;
+    /** Vacío = el modelo del agente (Configuración → Agente IA). */
+    model: string | null;
+    timeoutMs: number;
+  };
 }
 
 const toNumber = (value: string | undefined, fallback: number): number => {
@@ -100,6 +107,14 @@ export default registerAs('ai', (): AiConfig => {
       ),
       batchSize: Math.max(1, toNumber(process.env.AI_CRITERIA_BATCH_SIZE, 20)),
       timeoutMs: toNumber(process.env.OPENAI_CRITERIA_TIMEOUT_MS, 60_000),
+    },
+    replyAuditor: {
+      // Sin IA (o si falla) se usan las reglas fijas de reply-validator.ts.
+      enabled:
+        Boolean(apiKey) &&
+        toBoolean(process.env.AI_REPLY_AUDITOR_ENABLED, true),
+      model: process.env.OPENAI_AUDITOR_MODEL?.trim() || null,
+      timeoutMs: toNumber(process.env.AI_REPLY_AUDITOR_TIMEOUT_MS, 8_000),
     },
   };
 });

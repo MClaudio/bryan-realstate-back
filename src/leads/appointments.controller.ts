@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AppointmentStatus } from '@prisma/client';
 import {
   IsBoolean,
@@ -83,5 +83,11 @@ export class AppointmentsController {
   @RequirePermission('appointments', 'edit')
   update(@Req() req: AuthedRequest, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateAppointmentDto) {
     return this.appointments.update(id, dto, req.user.userId);
+  }
+
+  @Delete(':id')
+  @RequirePermission('appointments', 'delete')
+  remove(@Req() req: AuthedRequest, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.appointments.remove(id, req.user.userId);
   }
 }

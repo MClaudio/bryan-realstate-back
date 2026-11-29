@@ -1169,6 +1169,12 @@ model AiReplyAudit {
   fallbackUsed   Boolean           @default(false) @map("fallback_used")
   model          String?
   latencyMs      Int?              @map("latency_ms")
+  /// Respuesta tal como la escribió el agente.
+  originalReply  String?           @map("original_reply") @db.Text
+  /// Texto que se envió al cliente (null si se bloqueó y salió el mensaje de respaldo).
+  finalReply     String?           @map("final_reply") @db.Text
+  /// Auditor IA: { verdict, issues[{rule,quote,reason}], model, latencyMs, hints[], fallbackRules }.
+  auditor        Json?
   createdAt      DateTime          @default(now()) @map("created_at")
 
   @@index([validation, createdAt])

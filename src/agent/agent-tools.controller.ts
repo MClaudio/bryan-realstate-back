@@ -1,5 +1,17 @@
-import { Body, Controller, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
-import { AiReplyValidation, MessageDirection, MessageSender } from '@prisma/client';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Inject,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  AiReplyValidation,
+  MessageDirection,
+  MessageSender,
+} from '@prisma/client';
 import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS_CLIENT } from '../redis/redis.module';
@@ -9,9 +21,8 @@ import { AgentToolsService } from './agent-tools.service';
 import { AgentCalendarService } from './agent-calendar.service';
 import type { ConversationClaims } from './conversation-token';
 import { ConversationTokenGuard } from './conversation-token.guard';
-import { allowedHosts } from './allowed-hosts';
-import { validateReply } from './reply-validator';
 import { fallbackText } from './fallback-message';
+import { ReplyAuditService } from './reply-audit.service';
 import {
   AlertsPreferenceDto,
   CompanyInfoDto,
@@ -29,6 +40,8 @@ import {
 
 type Req = { conversation: ConversationClaims };
 
+/** Motivo del último bloqueo de la conversación, para la nota interna del traspaso. */
+const blockReasonKey = (cid: string) => `bre:agent-block-reason:${cid}`;
 
 /**
  * Herramientas del agente de ventas (BRE-31). Todas por POST, con JWT de transporte (n8n) y
@@ -44,6 +57,7 @@ export class AgentToolsController {
     private readonly prisma: PrismaService,
     private readonly core: CaptureCoreService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly replyAudit: ReplyAuditService,
   ) {}
 
   @Post('properties/search')
@@ -91,13 +105,32 @@ export class AgentToolsController {
   @Post('calendar/book')
   @HttpCode(200)
   bookAppointment(@Req() req: Req, @Body() dto: BookAppointmentDto) {
-    return this.calendar.book(req.conversation, { inicio: dto.inicio, codigo: dto.codigo });
+    return this.calendar.book(req.conversation, {
+      inicio: dto.inicio,
+      codigo: dto.codigo,
+    });
   }
 
   @Post('handoff')
   @HttpCode(200)
-  handoff(@Req() req: Req, @Body() dto: HandoffDto) {
-    return this.tools.handoff(req.conversation, dto.motivo);
+  async handoff(@Req() req: Req, @Body() dto: HandoffDto) {
+    // Si el traspaso viene de un bloqueo de la respuesta, la nota interna lleva el motivo real.
+    const key = blockReasonKey(req.conversation.cid);
+    const raw = await this.redis.get(key).catch(() => null);
+    let detail: { reason?: string | null; reply?: string | null } | null = null;
+    if (raw) {
+      await this.redis.del(key).catch(() => undefined);
+      try {
+        detail = JSON.parse(raw) as typeof detail;
+      } catch {
+        detail = null;
+      }
+    }
+    return this.tools.handoff(
+      req.conversation,
+      dto.motivo,
+      detail ?? undefined,
+    );
   }
 
   @Post('alerts/subscribe')
@@ -119,39 +152,21 @@ export class AgentToolsController {
     });
   }
 
-  /** Valida la respuesta antes de enviarla; si se bloquea devuelve el mensaje seguro. */
+  /**
+   * Valida la respuesta antes de enviarla. Si se bloquea, la conversación pasa a un asesor: se devuelve
+   * escalate = true (BRE-31 llama a /handoff, que pausa el bot, avisa al asesor y deja la nota interna en Chatwoot
+   * con el motivo) y, como mensaje para el cliente, el aviso de que un asesor lo contactará redactado por la IA.
+   */
   @Post('reply/validate')
   @HttpCode(200)
   async validate(@Req() req: Req, @Body() dto: ValidateReplyDto) {
     const { lid, cid } = req.conversation;
-    const [settings, lead, botHistory] = await Promise.all([
-      this.prisma.leadCaptureSettings.findFirst(),
-      this.prisma.lead.findUnique({ where: { id: lid } }),
-      // Lo que el bot ya dijo en esta conversación (cada mensaje pasó este validador al enviarse).
-      this.prisma.message.findMany({
-        where: { conversationId: cid, senderType: MessageSender.BOT },
-        orderBy: { sentAt: 'desc' },
-        take: 30,
-        select: { content: true },
-      }),
-    ]);
-    const leadFacts = lead
-      ? { firstName: lead.firstName, lastName: lead.lastName, email: lead.email, refCode: lead.refCode }
-      : null;
-    const result = validateReply({
+    const settings = await this.prisma.leadCaptureSettings.findFirst();
+    // Auditor IA con reglas cerradas (y reglas fijas si no responde): ver ReplyAuditService.
+    const result = await this.replyAudit.audit(req.conversation, {
       reply: dto.reply,
       intent: dto.intent,
-      // Fuentes válidas de cifras: herramientas de este turno, datos del lead, número de la empresa y lo que el
-      // bot ya dijo antes (si en el turno anterior buscar_propiedades dio "200 m²", repetirlo no es inventarlo).
-      facts: [
-        ...(dto.facts ?? []),
-        leadFacts,
-        { empresa: settings?.companyWaNumber ?? null },
-        { dicho_antes: botHistory.map((m) => m.content ?? '').filter(Boolean) },
-      ],
-      maxEmojisPerMessage: settings?.maxEmojisPerMessage ?? 1,
-      allowedHosts: allowedHosts(),
-      previousBotMessage: botHistory[0]?.content ?? null,
+      facts: dto.facts,
     });
 
     const streakKey = `bre:agent-blocks:${cid}`;
@@ -159,23 +174,26 @@ export class AgentToolsController {
     if (result.status === 'BLOCKED') {
       blockedStreak = await this.redis.incr(streakKey).catch(() => 1);
       await this.redis.expire(streakKey, 3600).catch(() => undefined);
-      // El mensaje de respaldo promete que un asesor escribe: en el primer bloqueo se le avisa (el segundo
-      // seguido ya lo resuelve n8n con el traspaso, que también notifica).
-      if (blockedStreak < 2 && lead) {
-        await this.core
-          .notifyOwnerOrAdmins(
-            lead.assignedUserId,
-            'El asistente no pudo responder',
-            `${lead.firstName ?? lead.refCode}: se envió el mensaje de respaldo ("un asesor te escribe"). Motivo: ${result.violations.join(', ')}.`,
-            lead,
-          )
-          .catch(() => undefined);
-      }
+      // El motivo viaja a /handoff (lo llama BRE-31 enseguida) para la nota interna. Si había un dato sensible,
+      // no se copia la respuesta.
+      await this.redis
+        .set(
+          blockReasonKey(cid),
+          JSON.stringify({
+            reason: result.escalationReason,
+            reply: result.sensitive ? null : result.originalReply.slice(0, 600),
+          }),
+          'EX',
+          900,
+        )
+        .catch(() => undefined);
     } else {
       await this.redis.del(streakKey).catch(() => undefined);
     }
 
-    const fallback = fallbackText(settings?.guideMessages);
+    // Si la IA no pudo redactar el aviso (OpenAI caído), el mensaje guía configurado.
+    const handoffText =
+      result.handoffReply ?? fallbackText(settings?.guideMessages);
     await this.prisma.aiReplyAudit.create({
       data: {
         conversationId: cid,
@@ -191,16 +209,35 @@ export class AgentToolsController {
         fallbackUsed: result.status === 'BLOCKED',
         model: dto.model ?? null,
         latencyMs: dto.latencyMs ?? null,
+        // Una respuesta con datos sensibles no se guarda tal cual.
+        originalReply: result.sensitive
+          ? '[no se guarda: contenía datos sensibles]'
+          : result.originalReply.slice(0, 8000),
+        finalReply:
+          result.status === 'BLOCKED'
+            ? handoffText
+            : (result.finalReply?.slice(0, 8000) ?? null),
+        auditor: {
+          ...(result.auditor ?? {}),
+          fallbackRules: result.usedFallbackRules,
+          ...(result.status === 'BLOCKED'
+            ? {
+                escalated: true,
+                escalationReason: result.escalationReason,
+                handoffByAi: !!result.handoffReply,
+              }
+            : {}),
+        } as object,
       },
     });
 
     return {
       status: result.status,
-      messages: result.status === 'BLOCKED' ? [fallback] : result.messages,
+      messages: result.status === 'BLOCKED' ? [handoffText] : result.messages,
       violations: result.violations,
       blockedStreak,
-      /** Dos bloqueos seguidos: n8n reintenta una vez con el modelo mayor o pasa a un asesor. */
-      escalate: blockedStreak >= 2,
+      /** Bloqueada = pasa a un asesor (BRE-31: /handoff, nota interna, etiqueta humano y conversación abierta). */
+      escalate: result.status === 'BLOCKED',
     };
   }
 
@@ -223,9 +260,15 @@ export class AgentToolsController {
       });
       i += 1;
     }
-    const lead = await this.prisma.lead.findUnique({ where: { id: lid }, select: { firstResponseAt: true } });
+    const lead = await this.prisma.lead.findUnique({
+      where: { id: lid },
+      select: { firstResponseAt: true },
+    });
     if (lead && !lead.firstResponseAt) {
-      await this.prisma.lead.update({ where: { id: lid }, data: { firstResponseAt: now } });
+      await this.prisma.lead.update({
+        where: { id: lid },
+        data: { firstResponseAt: now },
+      });
     }
     return { ok: true };
   }

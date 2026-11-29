@@ -64,7 +64,9 @@ const PROPERTY_FOR_DM = {
   city: { select: { name: true } },
 } satisfies Prisma.PropertySelect;
 
-type PropertyForDm = Prisma.PropertyGetPayload<{ select: typeof PROPERTY_FOR_DM }>;
+type PropertyForDm = Prisma.PropertyGetPayload<{
+  select: typeof PROPERTY_FOR_DM;
+}>;
 
 const toDmProperty = (p: PropertyForDm): DmProperty => ({
   code: p.code,
@@ -74,7 +76,10 @@ const toDmProperty = (p: PropertyForDm): DmProperty => ({
   landArea: Number(p.landArea) || null,
   constructionArea: Number(p.constructionArea) || null,
   price: Number(p.price) || 0,
-  basicServices: p.hasBasicServices && Array.isArray(p.basicServices) ? (p.basicServices as string[]).map(String) : [],
+  basicServices:
+    p.hasBasicServices && Array.isArray(p.basicServices)
+      ? (p.basicServices as string[]).map(String)
+      : [],
 });
 
 /**
@@ -97,29 +102,39 @@ export class CommentProcessor implements OnModuleInit {
   onModuleInit(): void {
     this.queue.register(IntegrationSource.META, (event) => this.handle(event));
     // TikTok entra por polling (BRE-12) con el mismo formato; la respuesta es solo pública (BRE-13).
-    this.queue.register(IntegrationSource.TIKTOK, (event) => this.handle(event));
+    this.queue.register(IntegrationSource.TIKTOK, (event) =>
+      this.handle(event),
+    );
   }
 
   /**
    * ¿El comentario llegó a la página o a la cuenta de Instagram conectada? Sin accountId (eventos viejos), con
    * el id "0" de las pruebas del panel de Meta o si Meta aún no está conectada, se acepta como antes.
    */
-  private async isOwnAccount(platform: SocialPlatform, accountId?: string | null): Promise<boolean> {
+  private async isOwnAccount(
+    platform: SocialPlatform,
+    accountId?: string | null,
+  ): Promise<boolean> {
     const id = String(accountId ?? '').trim();
     if (!id || id === '0') return true;
     const row = await this.prisma.integrationCredential.findUnique({
       where: { provider: 'META' },
       select: { config: true },
     });
-    const config = (row?.config ?? {}) as { pageId?: string; igUserId?: string };
+    const config = (row?.config ?? {}) as {
+      pageId?: string;
+      igUserId?: string;
+    };
     if (!config.pageId) return true; // Meta aún no conectada en la plataforma
-    const own = platform === SocialPlatform.INSTAGRAM ? config.igUserId : config.pageId;
+    const own =
+      platform === SocialPlatform.INSTAGRAM ? config.igUserId : config.pageId;
     return !!own && String(own) === id;
   }
 
   async handle(event: IntegrationEvent): Promise<void | 'IGNORED'> {
     const data = event.payload as unknown as MetaCommentData;
-    if (!data?.commentId || !data.text || (data.verb && data.verb !== 'add')) return 'IGNORED';
+    if (!data?.commentId || !data.text || (data.verb && data.verb !== 'add'))
+      return 'IGNORED';
     const platform =
       data.platform === 'INSTAGRAM'
         ? SocialPlatform.INSTAGRAM
@@ -130,7 +145,9 @@ export class CommentProcessor implements OnModuleInit {
     // La app de Meta la comparten la plataforma y Chatwoot (otras empresas): solo cuentan los comentarios de la
     // página / cuenta de Instagram conectada en Configuración → Conexiones. Los demás ni se guardan.
     if (!isTiktok && !(await this.isOwnAccount(platform, data.accountId))) {
-      this.logger.debug(`Comentario de otra cuenta (${data.accountId}) ignorado`);
+      this.logger.debug(
+        `Comentario de otra cuenta (${data.accountId}) ignorado`,
+      );
       return 'IGNORED';
     }
     const commentedAt = this.toDate(data.createdTime);
@@ -152,7 +169,11 @@ export class CommentProcessor implements OnModuleInit {
         },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return 'IGNORED';
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        return 'IGNORED';
       throw error;
     }
 
@@ -163,7 +184,11 @@ export class CommentProcessor implements OnModuleInit {
       return 'IGNORED';
     }
 
-    const match = await this.matcher.matchComment(platform, data.postId, data.text);
+    const match = await this.matcher.matchComment(
+      platform,
+      data.postId,
+      data.text,
+    );
     if (!match.propertyId && !match.ambiguousPropertyIds.length) {
       await this.setStatus(comment.id, CommentStatus.NO_MATCH);
       return;
@@ -175,7 +200,11 @@ export class CommentProcessor implements OnModuleInit {
         ? LeadChannel.INSTAGRAM_COMMENT
         : LeadChannel.FACEBOOK_COMMENT;
     if (!data.authorId) {
-      await this.setStatus(comment.id, CommentStatus.IGNORED, 'Comentario sin autor identificable');
+      await this.setStatus(
+        comment.id,
+        CommentStatus.IGNORED,
+        'Comentario sin autor identificable',
+      );
       return;
     }
     const identity = await this.core.upsertIdentity({
@@ -186,11 +215,15 @@ export class CommentProcessor implements OnModuleInit {
           : IdentityKind.FACEBOOK_USER,
       externalId: data.authorId,
       displayName: data.authorName ?? null,
-      username: platform === SocialPlatform.FACEBOOK ? null : data.authorName ?? null,
+      username:
+        platform === SocialPlatform.FACEBOOK ? null : (data.authorName ?? null),
     });
 
     const property = match.propertyId
-      ? await this.prisma.property.findUnique({ where: { id: match.propertyId }, select: PROPERTY_FOR_DM })
+      ? await this.prisma.property.findUnique({
+          where: { id: match.propertyId },
+          select: PROPERTY_FOR_DM,
+        })
       : null;
 
     const { lead, created } = await this.core.ensureLead({
@@ -206,7 +239,10 @@ export class CommentProcessor implements OnModuleInit {
     if (!created && property && !lead.propertyId) {
       await this.prisma.lead.update({
         where: { id: lead.id },
-        data: { propertyId: property.id, socialPostId: lead.socialPostId ?? match.socialPostId },
+        data: {
+          propertyId: property.id,
+          socialPostId: lead.socialPostId ?? match.socialPostId,
+        },
       });
     }
 
@@ -222,29 +258,62 @@ export class CommentProcessor implements OnModuleInit {
     await this.core.addEvent(
       lead.id,
       'comentario',
-      { plataforma: platform, comentario: data.text.slice(0, 300), via: match.via, keyword: match.keyword, ambiguo: match.ambiguousPropertyIds },
+      {
+        plataforma: platform,
+        comentario: data.text.slice(0, 300),
+        via: match.via,
+        keyword: match.keyword,
+        ambiguo: match.ambiguousPropertyIds,
+      },
       'sistema',
     );
 
     const post = match.socialPostId
-      ? await this.prisma.socialPost.findUnique({ where: { id: match.socialPostId } })
+      ? await this.prisma.socialPost.findUnique({
+          where: { id: match.socialPostId },
+        })
       : null;
 
     if (isTiktok) {
-      const template = pickVariant(post?.publicReplyVariants ?? settings?.tiktokReplyVariants, DEFAULT_TIKTOK_REPLIES);
-      const replyText = renderTiktokReply(template, { username: data.authorName ?? null, refCode: lead.refCode });
+      const template = pickVariant(
+        post?.publicReplyVariants ?? settings?.tiktokReplyVariants,
+        DEFAULT_TIKTOK_REPLIES,
+      );
+      const replyText = renderTiktokReply(template, {
+        username: data.authorName ?? null,
+        refCode: lead.refCode,
+      });
       if (post && !post.autoReplyEnabled) {
-        await this.setStatus(comment.id, CommentStatus.RECEIVED, 'Respuesta automática desactivada en la publicación');
+        await this.setStatus(
+          comment.id,
+          CommentStatus.RECEIVED,
+          'Respuesta automática desactivada en la publicación',
+        );
       } else {
-        await this.replyTiktok(comment.id, lead.id, data.postId, data.commentId, replyText);
+        await this.replyTiktok(
+          comment.id,
+          lead.id,
+          data.postId,
+          data.commentId,
+          replyText,
+        );
       }
       if (match.ambiguousPropertyIds.length && !property) {
-        await this.core.notifyOwnerOrAdmins(null, 'Comentario en un video sin registrar',
-          `"${data.text.slice(0, 80)}" en TikTok coincide con varias propiedades. Registra el video en su propiedad.`, lead);
+        await this.core.notifyOwnerOrAdmins(
+          null,
+          'Comentario en un video sin registrar',
+          `"${data.text.slice(0, 80)}" en TikTok coincide con varias propiedades. Registra el video en su propiedad.`,
+          lead,
+        );
       }
       if (created) {
-        await this.core.notifyOwnerOrAdmins(lead.assignedUserId, 'Nuevo lead por comentario – TikTok',
-          `${data.authorName ? '@' + data.authorName : 'Alguien'} comentó "${data.text.slice(0, 80)}"${property ? ` en ${property.code}` : ''}. Escribirá por WhatsApp con ${lead.refCode}.`, lead, { push: true });
+        await this.core.notifyOwnerOrAdmins(
+          lead.assignedUserId,
+          'Nuevo lead por comentario – TikTok',
+          `${data.authorName ? '@' + data.authorName : 'Alguien'} comentó "${data.text.slice(0, 80)}"${property ? ` en ${property.code}` : ''}. Escribirá por WhatsApp con ${lead.refCode}.`,
+          lead,
+          { push: true },
+        );
       }
       return;
     }
@@ -255,14 +324,22 @@ export class CommentProcessor implements OnModuleInit {
       dmText = renderDm(post?.dmTemplate ?? settings?.defaultDmTemplate, {
         authorName: data.authorName ?? null,
         property: toDmProperty(property),
-        link: whatsappLink(settings?.companyWaNumber, property.code, lead.refCode),
+        link: whatsappLink(
+          settings?.companyWaNumber,
+          property.code,
+          lead.refCode,
+        ),
       });
     } else {
       const options = await this.prisma.property.findMany({
         where: { id: { in: match.ambiguousPropertyIds } },
         select: PROPERTY_FOR_DM,
       });
-      dmText = renderAmbiguousDm(data.authorName ?? null, options.map(toDmProperty), whatsappLink(settings?.companyWaNumber, null, lead.refCode));
+      dmText = renderAmbiguousDm(
+        data.authorName ?? null,
+        options.map(toDmProperty),
+        whatsappLink(settings?.companyWaNumber, null, lead.refCode),
+      );
       await this.core.notifyOwnerOrAdmins(
         null,
         'Comentario en una publicación sin registrar',
@@ -270,12 +347,26 @@ export class CommentProcessor implements OnModuleInit {
         lead,
       );
     }
-    const publicReply = pickVariant(post?.publicReplyVariants ?? settings?.publicReplyVariants, DEFAULT_PUBLIC_REPLIES);
+    const publicReply = pickVariant(
+      post?.publicReplyVariants ?? settings?.publicReplyVariants,
+      DEFAULT_PUBLIC_REPLIES,
+    );
 
     if (post && !post.autoReplyEnabled) {
-      await this.setStatus(comment.id, CommentStatus.RECEIVED, 'Respuesta automática desactivada en la publicación');
+      await this.setStatus(
+        comment.id,
+        CommentStatus.RECEIVED,
+        'Respuesta automática desactivada en la publicación',
+      );
     } else {
-      await this.reply(comment.id, lead.id, platform, data.commentId, dmText, publicReply);
+      await this.reply(
+        comment.id,
+        lead.id,
+        platform,
+        data.commentId,
+        dmText,
+        publicReply,
+      );
     }
 
     if (created) {
@@ -300,7 +391,13 @@ export class CommentProcessor implements OnModuleInit {
   ): Promise<void> {
     const result = await this.n8n.call<Bre11Result>(
       'bre-11-responder-comentario-meta',
-      { socialCommentId: commentId, platform, commentId: externalCommentId, dmText, publicReply },
+      {
+        socialCommentId: commentId,
+        platform,
+        commentId: externalCommentId,
+        dmText,
+        publicReply,
+      },
       30_000,
     );
     const dm = result.data?.dm;
@@ -312,10 +409,22 @@ export class CommentProcessor implements OnModuleInit {
         status: ok ? CommentStatus.DM_SENT : CommentStatus.DM_FAILED,
         repliedAt: ok ? new Date() : null,
         replyExternalId: pub?.id ?? null,
-        error: ok ? (pub && !pub.ok ? `Respuesta pública: ${pub.error ?? 'falló'}` : null) : String(dm?.error ?? result.error ?? 'Sin respuesta de n8n').slice(0, 500),
+        error: ok
+          ? pub && !pub.ok
+            ? `Respuesta pública: ${pub.error ?? 'falló'}`
+            : null
+          : String(dm?.error ?? result.error ?? 'Sin respuesta de n8n').slice(
+              0,
+              500,
+            ),
       },
     });
-    await this.core.addEvent(leadId, ok ? 'dm_enviado' : 'dm_fallido', { error: ok ? null : dm?.error ?? result.error }, 'sistema');
+    await this.core.addEvent(
+      leadId,
+      ok ? 'dm_enviado' : 'dm_fallido',
+      { error: ok ? null : (dm?.error ?? result.error) },
+      'sistema',
+    );
   }
 
   /** n8n BRE-13: respuesta pública al comentario de TikTok (sin enlaces, con el ref). */
@@ -328,7 +437,12 @@ export class CommentProcessor implements OnModuleInit {
   ): Promise<void> {
     const result = await this.n8n.call<Bre13Result>(
       'bre-13-responder-comentario-tiktok',
-      { socialCommentId: commentId, videoId, commentId: externalCommentId, text },
+      {
+        socialCommentId: commentId,
+        videoId,
+        commentId: externalCommentId,
+        text,
+      },
       30_000,
     );
     const ok = result.ok && result.data?.reply?.ok === true;
@@ -338,18 +452,33 @@ export class CommentProcessor implements OnModuleInit {
         status: ok ? CommentStatus.REPLIED : CommentStatus.REPLY_FAILED,
         repliedAt: ok ? new Date() : null,
         replyExternalId: result.data?.reply?.id ?? null,
-        error: ok ? null : String(result.data?.reply?.error ?? result.error ?? 'Sin respuesta de n8n').slice(0, 500),
+        error: ok
+          ? null
+          : String(
+              result.data?.reply?.error ??
+                result.error ??
+                'Sin respuesta de n8n',
+            ).slice(0, 500),
       },
     });
-    await this.core.addEvent(leadId, ok ? 'respuesta_tiktok' : 'respuesta_tiktok_fallida', { texto: text }, 'sistema');
+    await this.core.addEvent(
+      leadId,
+      ok ? 'respuesta_tiktok' : 'respuesta_tiktok_fallida',
+      { texto: text },
+      'sistema',
+    );
   }
 
   private setStatus(id: string, status: CommentStatus, error?: string) {
-    return this.prisma.socialComment.update({ where: { id }, data: { status, error: error ?? null } });
+    return this.prisma.socialComment.update({
+      where: { id },
+      data: { status, error: error ?? null },
+    });
   }
 
   private toDate(value: number | string | null | undefined): Date {
-    if (typeof value === 'number') return new Date(value < 1e12 ? value * 1000 : value);
+    if (typeof value === 'number')
+      return new Date(value < 1e12 ? value * 1000 : value);
     const d = value ? new Date(value) : new Date();
     return Number.isNaN(d.getTime()) ? new Date() : d;
   }

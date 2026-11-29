@@ -252,6 +252,35 @@ export class AppointmentsService {
     };
   }
 
+  /**
+   * Elimina la cita de la plataforma (no la cancela: desaparece del calendario). Se borra también el evento de
+   * Google Calendar; si Google falla, la cita se elimina igual y se avisa para borrarlo a mano. En el historial
+   * del lead queda constancia. La etapa del lead no se toca.
+   */
+  async remove(id: string, userId: string) {
+    const appt = await this.prisma.appointment.findUnique({ where: { id } });
+    if (!appt) throw new NotFoundException('Cita no encontrada');
+
+    let calendarWarning: string | null = null;
+    if (appt.googleEventId && appt.status !== AppointmentStatus.CANCELADA) {
+      try {
+        await this.calendar.deleteEvent(appt.googleEventId);
+      } catch (error) {
+        this.logger.warn(`No se pudo borrar el evento ${appt.googleEventId}: ${(error as Error).message}`);
+        calendarWarning = 'La cita se eliminó de la plataforma, pero no se pudo borrar el evento de Google Calendar. Bórralo a mano.';
+      }
+    }
+
+    await this.prisma.appointment.delete({ where: { id } });
+
+    if (appt.leadId) {
+      await this.core
+        .addEvent(appt.leadId, 'cita', { appointmentId: id, eliminada: true, startsAt: appt.startsAt }, `usuario:${userId}`)
+        .catch(() => undefined);
+    }
+    return { ok: true, calendarWarning };
+  }
+
   private async assertAssignee(userId: string | null | undefined) {
     if (!userId) return;
     const user = await this.prisma.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true } });

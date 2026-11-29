@@ -11,11 +11,27 @@ import { GoogleCalendarModule } from '../google-calendar/google-calendar.module'
 import { OutreachModule } from '../outreach/outreach.module';
 import { ConversationTokenGuard } from './conversation-token.guard';
 import { AgentSettingsController } from './agent-settings.controller';
+import { AiModule } from '../ai/ai.module';
+import { ReplyAuditService } from './reply-audit.service';
 
-/** Agente de ventas IA: despacho a n8n, herramientas internas, validador y configuración. */
+/** Agente de ventas IA: despacho a n8n, herramientas internas, auditor de respuestas y configuración. */
 @Module({
-  imports: [InternalModule, LeadCaptureModule, FilesModule, RecommendationsModule, GoogleCalendarModule, OutreachModule],
+  imports: [
+    InternalModule,
+    LeadCaptureModule,
+    FilesModule,
+    RecommendationsModule,
+    GoogleCalendarModule,
+    OutreachModule,
+    AiModule,
+  ],
   controllers: [AgentToolsController, AgentSettingsController],
-  providers: [AgentToolsService, AgentCalendarService, AgentDispatchService, ConversationTokenGuard],
+  providers: [
+    AgentToolsService,
+    AgentCalendarService,
+    AgentDispatchService,
+    ConversationTokenGuard,
+    ReplyAuditService,
+  ],
 })
 export class AgentModule {}

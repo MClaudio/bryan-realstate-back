@@ -5,7 +5,9 @@ export const DEFAULT_FALLBACK =
 /** El texto de respaldo vigente: el configurado en "Mensajes guía" (no_data) o el de siempre. */
 export const fallbackText = (guideMessages: unknown): string => {
   const guide = (guideMessages ?? {}) as Record<string, unknown>;
-  return typeof guide.no_data === 'string' && guide.no_data.trim() ? guide.no_data : DEFAULT_FALLBACK;
+  return typeof guide.no_data === 'string' && guide.no_data.trim()
+    ? guide.no_data
+    : DEFAULT_FALLBACK;
 };
 
 /**
@@ -19,7 +21,14 @@ export const FALLBACK_HISTORY_NOTE =
 const normalize = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** ¿Este mensaje del bot es el de respaldo (el actual o el de siempre)? */
-export const isFallbackMessage = (text: string | null | undefined, guideMessages: unknown): boolean => {
+export const isFallbackMessage = (
+  text: string | null | undefined,
+  guideMessages: unknown,
+): boolean => {
   const t = normalize(String(text ?? ''));
-  return !!t && (t === normalize(fallbackText(guideMessages)) || t === normalize(DEFAULT_FALLBACK));
+  return (
+    !!t &&
+    (t === normalize(fallbackText(guideMessages)) ||
+      t === normalize(DEFAULT_FALLBACK))
+  );
 };

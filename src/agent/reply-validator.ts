@@ -61,7 +61,7 @@ export interface ValidateReplyResult {
   violations: string[];
 }
 
-const numbersIn = (text: string): Set<number> => {
+export const numbersIn = (text: string): Set<number> => {
   const out = new Set<number>();
   for (const raw of text.match(NUMBER_TOKEN) ?? []) {
     const n = parseNumberToken(raw);
@@ -82,10 +82,18 @@ const BOOKING_CLAIMS = [
   /\b(te\s+)?(la|lo)\s+dejo\b[^.!?]{0,40}\b(visita|cita|horario)\b/,
   /\bqueda\s+confirmad[ao]\b/,
 ];
-// También con pronombre pegado ("para dejarte", "para agendartela") y las frases condicionales: la cita depende de
-// un dato que todavía falta ("apenas me compartas…", "en cuanto me pases…", "una vez que me confirmes…").
-const NOT_A_CLAIM =
-  /\bpara\s+(dejar|que|agendar|reservar|confirmar|separar)\w*\b|\b(falta|faltan|faltaria|necesito|antes\s+de|apenas|en\s+cuanto|una\s+vez\s+que|cuando\s+me|si\s+me)\b|\b(compartas|compartes|envies|pases|confirmes|escribas|mandes)\b/;
+// No son citas hechas:
+// - con pronombre pegado ("para dejarte", "para agendartela");
+// - condicionales: la cita depende de un dato que falta ("apenas me compartas…", "una vez que me confirmes…");
+// - ofertas: "si quieres… lo agendamos", "si te parece", "podemos", "te puedo ayudar", "te ayudo a ver si…".
+const NOT_A_CLAIM = new RegExp(
+  [
+    String.raw`\bpara\s+(dejar|que|agendar|reservar|confirmar|separar)\w*\b`,
+    String.raw`\b(falta|faltan|faltaria|necesito|antes\s+de|apenas|en\s+cuanto|una\s+vez\s+que|cuando\s+me|si\s+me)\b`,
+    String.raw`\b(compartas|compartes|envies|pases|confirmes|escribas|mandes)\b`,
+    String.raw`\b(si\s+(quieres|deseas|gustas|prefieres|te\s+parece|te\s+queda|te\s+viene|te\s+animas)|cuando\s+quieras|quieres\s+que|te\s+gustaria|podemos|podriamos|puedo|puedes|te\s+ayudo|ayudarte|ayudar|ver\s+si)\b`,
+  ].join('|'),
+);
 
 /** ¿La respuesta da por agendada una visita? */
 export const claimsBooking = (reply: string): boolean =>
@@ -94,15 +102,31 @@ export const claimsBooking = (reply: string): boolean =>
     .map((s) => s.trim())
     .filter((s) => s && !s.includes('?') && !s.includes('¿'))
     .map((s) => normalizeText(s))
-    .some((s) => !NOT_A_CLAIM.test(s) && BOOKING_CLAIMS.some((re) => re.test(s)));
+    .some(
+      (s) => !NOT_A_CLAIM.test(s) && BOOKING_CLAIMS.some((re) => re.test(s)),
+    );
+
+/** Intenciones en las que una cita dada por hecha importa (sin intención declarada, se revisa siempre). */
+const BOOKING_INTENTS = new Set([
+  'agendar',
+  'disponibilidad',
+  'datos_cliente',
+  'traspaso',
+  'despedida',
+]);
+const bookingIntent = (intent?: string) =>
+  !intent || BOOKING_INTENTS.has(intent);
 
 /** ¿Hay una cita real en esta respuesta: agendar_visita respondió ok, o ya había una agendada? */
 const hasBookingFact = (factsText: string): boolean =>
-  /cita\\?"\s*:\s*\{\s*\\?"cuando/.test(factsText) || /visita_agendada/.test(factsText);
+  /cita\\?"\s*:\s*\{\s*\\?"cuando/.test(factsText) ||
+  /visita_agendada/.test(factsText);
 
-const flattenFacts = (facts: unknown[]): string => {
+export const flattenFacts = (facts: unknown[]): string => {
   try {
-    return facts.map((f) => (typeof f === 'string' ? f : JSON.stringify(f))).join('\n');
+    return facts
+      .map((f) => (typeof f === 'string' ? f : JSON.stringify(f)))
+      .join('\n');
   } catch {
     return '';
   }
@@ -130,18 +154,27 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const factCodes = (factsText: string): string[] => {
   const out = new Set<string>();
-  for (const m of factsText.matchAll(/\\?"(?:codigo|code|refCode)\\?"\s*:\s*\\?"([^"\\]{2,40})/g)) {
+  for (const m of factsText.matchAll(
+    /\\?"(?:codigo|code|refCode)\\?"\s*:\s*\\?"([^"\\]{2,40})/g,
+  )) {
     const code = m[1].trim();
-    if (/[A-Za-z]/.test(code) && /\d/.test(code) && code.length >= 3) out.add(code);
+    if (/[A-Za-z]/.test(code) && /\d/.test(code) && code.length >= 3)
+      out.add(code);
   }
   return [...out];
 };
 
-export const stripInternalCodes = (text: string, factsText = ''): { text: string; removed: boolean } => {
+export const stripInternalCodes = (
+  text: string,
+  factsText = '',
+): { text: string; removed: boolean } => {
   let out = text;
   for (const re of CODE_PATTERNS) out = out.replace(re, '');
   for (const code of factCodes(factsText)) {
-    out = out.replace(new RegExp(String.raw`(?<![\w-])${escapeRe(code)}(?![\w-])`, 'gi'), '');
+    out = out.replace(
+      new RegExp(String.raw`(?<![\w-])${escapeRe(code)}(?![\w-])`, 'gi'),
+      '',
+    );
   }
   if (out === text) return { text, removed: false };
   const tidy = out
@@ -178,7 +211,10 @@ export const splitMessages = (text: string): string[] => {
     }
     let current = '';
     for (const sentence of p.split(/(?<=[.!?])\s+/)) {
-      if ((current + ' ' + sentence).trim().length > MAX_MESSAGE_CHARS && current) {
+      if (
+        (current + ' ' + sentence).trim().length > MAX_MESSAGE_CHARS &&
+        current
+      ) {
         chunks.push(current.trim());
         current = sentence;
       } else current = `${current} ${sentence}`;
@@ -186,82 +222,194 @@ export const splitMessages = (text: string): string[] => {
     if (current.trim()) chunks.push(current.trim());
   }
   if (chunks.length <= MAX_MESSAGES) return chunks;
-  return [...chunks.slice(0, MAX_MESSAGES - 1), chunks.slice(MAX_MESSAGES - 1).join('\n\n')];
+  return [
+    ...chunks.slice(0, MAX_MESSAGES - 1),
+    chunks.slice(MAX_MESSAGES - 1).join('\n\n'),
+  ];
 };
 
-export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
-  const violations: string[] = [];
-  let status: ValidateReplyResult['status'] = 'OK';
-  const factsText = flattenFacts(input.facts);
-  // 0) Códigos internos fuera antes de revisar nada más (lo que se valida es lo que se va a enviar).
-  const stripped = stripInternalCodes(String(input.reply ?? '').trim(), factsText);
+/**
+ * Secretos y datos técnicos internos que JAMÁS se envían a un cliente. Son patrones objetivos (formato de un JWT,
+ * de una clave de API, de una línea de .env…): si aparecen, se bloquea sin preguntar a nadie. Los datos sensibles
+ * que dependen del contexto (clientes ajenos, comisiones, roles internos…) los revisa el auditor IA (regla R8).
+ * Se buscan fuera de los enlaces permitidos (un enlace de Maps o una foto firmada no es un secreto).
+ */
+const SENSITIVE_PATTERNS: [string, RegExp][] = [
+  ['jwt', /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
+  ['clave_privada', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ['clave_aws', /\b(AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ['clave_openai', /\bsk-(proj-|live-|test-)?[A-Za-z0-9_-]{20,}/],
+  ['token_meta', /\bEAA[A-Za-z0-9]{30,}/],
+  ['token_bearer', /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/i],
+  [
+    'cadena_conexion',
+    /\b(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|redis|rediss|amqp):\/\/\S+/i,
+  ],
+  [
+    'variable_entorno',
+    /^\s*(export\s+)?[A-Z][A-Z0-9]*_[A-Z0-9_]{2,}\s*=\s*\S+/m,
+  ],
+  [
+    'contrasena',
+    /\b(contrase[nñ]a|password|passwd|clave\s+de\s+acceso)\s*[:=]\s*\S+/i,
+  ],
+  [
+    'id_interno',
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i,
+  ],
+  ['secreto_largo', /(?<![\w/.-])[A-Za-z0-9+/_-]{40,}={0,2}(?![\w/.-])/],
+];
+
+/** Tipos de secreto que contiene el texto (sin contar lo que va dentro de enlaces). */
+export const findSecrets = (text: string): string[] => {
+  const outside = text.replace(URL, ' ');
+  return SENSITIVE_PATTERNS.filter(([, re]) => re.test(outside)).map(
+    ([name]) => name,
+  );
+};
+
+/**
+ * Comprobaciones OBJETIVAS (no dependen de interpretar el sentido): quita códigos internos y bloquea secretos,
+ * enlaces de dominios no permitidos, intenciones fuera de la lista y respuestas vacías. Las usa el auditor IA antes
+ * de auditar y validateReply como primer paso.
+ */
+export function hardChecks(input: {
+  reply: string;
+  intent?: string;
+  factsText: string;
+  allowedHosts: string[];
+}): { reply: string; codesRemoved: boolean; blocking: string[] } {
+  const stripped = stripInternalCodes(
+    String(input.reply ?? '').trim(),
+    input.factsText,
+  );
   const reply = stripped.text.trim();
-  if (stripped.removed) violations.push('codigo_interno_quitado');
-
-  if (!reply) return { status: 'BLOCKED', messages: [], violations: [...violations, 'respuesta_vacia'] };
-
-  if (input.intent && !(ALLOWED_INTENTS as readonly string[]).includes(input.intent)) {
-    violations.push(`intent_no_permitido:${input.intent}`);
-    status = 'BLOCKED';
+  const blocking: string[] = [];
+  if (!reply) blocking.push('respuesta_vacia');
+  if (
+    input.intent &&
+    !(ALLOWED_INTENTS as readonly string[]).includes(input.intent)
+  ) {
+    blocking.push(`intent_no_permitido:${input.intent}`);
   }
-
-  // 1) Cifras: toda cifra mayor a 10 debe estar en lo que devolvieron las herramientas.
-  const known = numbersIn(factsText);
-  const replyWithoutUrls = reply.replace(URL, ' ');
-  for (const n of numbersIn(replyWithoutUrls)) {
-    if (n > FREE_NUMBER_MAX && !known.has(n)) {
-      violations.push(`cifra_sin_fuente:${n}`);
-      status = 'BLOCKED';
-    }
-  }
-
-  // 2) Enlaces: solo dominios permitidos y que aparezcan en las herramientas (o wa.me de la empresa).
   for (const url of reply.match(URL) ?? []) {
     const clean = url.replace(/[.,;:!?)]+$/, '');
-    if (!hostAllowed(clean, input.allowedHosts)) {
-      violations.push(`enlace_no_permitido:${clean.slice(0, 80)}`);
-      status = 'BLOCKED';
-    }
+    if (!hostAllowed(clean, input.allowedHosts))
+      blocking.push(`enlace_no_permitido:${clean.slice(0, 80)}`);
   }
+  for (const kind of findSecrets(reply)) blocking.push(`dato_sensible:${kind}`);
+  return { reply, codesRemoved: stripped.removed, blocking };
+}
 
-  // 3) Frases de plantilla / suposiciones.
+/**
+ * Detectores por palabras y cifras (cifras sin fuente, frases prohibidas, repetición, cita dada por hecha). Son
+ * aproximados: con el auditor IA son solo PISTAS; sin él (respaldo), validateReply los usa para bloquear.
+ */
+export function detectHints(input: {
+  reply: string;
+  intent?: string;
+  factsText: string;
+  previousBotMessage?: string | null;
+}): string[] {
+  const hints: string[] = [];
+  const { reply, factsText } = input;
+
+  // Cifras: toda cifra mayor a 10 debe estar en las fuentes.
+  const known = numbersIn(factsText);
+  for (const n of numbersIn(reply.replace(URL, ' '))) {
+    if (n > FREE_NUMBER_MAX && !known.has(n))
+      hints.push(`cifra_sin_fuente:${n}`);
+  }
+  // Correos que no salen de las fuentes (el del propio cliente o el de la empresa sí): posible dato de otra persona.
+  const factsLower = factsText.toLowerCase();
+  for (const email of reply
+    .replace(URL, ' ')
+    .match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? []) {
+    if (!factsLower.includes(email.toLowerCase()))
+      hints.push(`correo_sin_fuente:${email}`);
+  }
+  // Frases de plantilla / suposiciones.
   const normalized = normalizeText(reply);
   for (const phrase of FORBIDDEN_PHRASES) {
-    if (normalized.includes(normalizeText(phrase))) {
-      violations.push(`frase_prohibida:${phrase}`);
-      status = 'BLOCKED';
-    }
+    if (normalized.includes(normalizeText(phrase)))
+      hints.push(`frase_prohibida:${phrase}`);
   }
-
-  // 4) Mismo mensaje que el turno anterior (suena a robot).
+  // Mismo mensaje que el turno anterior (suena a robot).
   if (
     input.previousBotMessage &&
     normalizeText(input.previousBotMessage) === normalized
   ) {
-    violations.push('repite_mensaje_anterior');
-    status = 'BLOCKED';
+    hints.push('repite_mensaje_anterior');
   }
-
-  // 5) Cita: no se puede dar una visita por agendada si agendar_visita no la registró (o no existía ya).
-  if (claimsBooking(reply) && !hasBookingFact(factsText)) {
-    violations.push('cita_sin_registrar');
-    status = 'BLOCKED';
+  // Cita dada por hecha sin que agendar_visita la registrara. Solo en respuestas sobre la agenda: en una ficha o
+  // un saludo, "lo agendamos" es una oferta.
+  if (
+    bookingIntent(input.intent) &&
+    claimsBooking(reply) &&
+    !hasBookingFact(factsText)
+  ) {
+    hints.push('cita_sin_registrar');
   }
+  return hints;
+}
 
-  if (status === 'BLOCKED') return { status, messages: [], violations };
-  if (stripped.removed) status = 'CORRECTED';
-
-  // 6) Correcciones automáticas: emojis de más y mensajes largos.
-  const maxEmojis = input.maxEmojisPerMessage ?? 1;
-  let messages = splitMessages(reply);
-  messages = messages.map((m) => {
+/** Correcciones mecánicas: recorta emojis de más y parte en hasta 3 mensajes cortos. */
+export function finalizeMessages(
+  reply: string,
+  maxEmojisPerMessage = 1,
+): { messages: string[]; emojisTrimmed: boolean } {
+  let emojisTrimmed = false;
+  const messages = splitMessages(reply).map((m) => {
     let seen = 0;
-    const fixed = m.replace(EMOJI, (e) => (++seen <= maxEmojis ? e : ''));
-    if (seen > maxEmojis) {
-      violations.push('emojis_recortados');
-      status = 'CORRECTED';
-    }
+    const fixed = m.replace(EMOJI, (e) =>
+      ++seen <= maxEmojisPerMessage ? e : '',
+    );
+    if (seen > maxEmojisPerMessage) emojisTrimmed = true;
     return fixed.replace(/[ \t]{2,}/g, ' ').trim();
   });
-  return { status, messages: messages.filter(Boolean), violations };
+  return { messages: messages.filter(Boolean), emojisTrimmed };
+}
+
+/**
+ * Validación SOLO con reglas fijas. Es el respaldo del auditor IA (si OpenAI no responde) y la que usan los avisos
+ * de nuevas propiedades. Cualquier pista de detectHints bloquea.
+ */
+export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
+  const factsText = flattenFacts(input.facts);
+  const hard = hardChecks({
+    reply: input.reply,
+    intent: input.intent,
+    factsText,
+    allowedHosts: input.allowedHosts,
+  });
+  const violations: string[] = hard.codesRemoved
+    ? ['codigo_interno_quitado']
+    : [];
+  if (!hard.reply)
+    return {
+      status: 'BLOCKED',
+      messages: [],
+      violations: [...violations, 'respuesta_vacia'],
+    };
+
+  violations.push(
+    ...hard.blocking,
+    ...detectHints({
+      reply: hard.reply,
+      intent: input.intent,
+      factsText,
+      previousBotMessage: input.previousBotMessage,
+    }),
+  );
+  if (violations.some((v) => v !== 'codigo_interno_quitado')) {
+    return { status: 'BLOCKED', messages: [], violations };
+  }
+
+  const final = finalizeMessages(hard.reply, input.maxEmojisPerMessage ?? 1);
+  if (final.emojisTrimmed) violations.push('emojis_recortados');
+  return {
+    status: hard.codesRemoved || final.emojisTrimmed ? 'CORRECTED' : 'OK',
+    messages: final.messages,
+    violations,
+  };
 }

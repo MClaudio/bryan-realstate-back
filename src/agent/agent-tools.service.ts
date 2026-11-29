@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import {
   AlertsPreference,
   AppointmentStatus,
@@ -32,7 +38,6 @@ import { TYPE_LABEL } from './property-labels';
 import { AppointmentAdvisorNoticesService } from '../outreach/appointment-advisor-notices.service';
 import { toE164 } from '../lead-capture/utils/phone';
 
-
 const PUBLIC_PROPERTY_SELECT = {
   id: true,
   code: true,
@@ -52,7 +57,9 @@ const PUBLIC_PROPERTY_SELECT = {
   city: { select: { name: true } },
 } satisfies Prisma.PropertySelect;
 
-type PublicProperty = Prisma.PropertyGetPayload<{ select: typeof PUBLIC_PROPERTY_SELECT }>;
+type PublicProperty = Prisma.PropertyGetPayload<{
+  select: typeof PUBLIC_PROPERTY_SELECT;
+}>;
 
 /** Lo único que el LLM ve de una propiedad: sin comisión, precio mínimo/máximo, dueño ni notas internas. */
 const toPublic = (p: PublicProperty) => ({
@@ -63,7 +70,11 @@ const toPublic = (p: PublicProperty) => ({
   area_terreno_m2: Number(p.landArea) || null,
   area_construccion_m2: Number(p.constructionArea) || null,
   precio_usd: Number(p.price),
-  servicios_basicos: p.hasBasicServices ? (Array.isArray(p.basicServices) ? p.basicServices : []) : [],
+  servicios_basicos: p.hasBasicServices
+    ? Array.isArray(p.basicServices)
+      ? p.basicServices
+      : []
+    : [],
   topografia: p.topography,
   zona: p.zone,
   minutos_al_centro: p.cityTime ?? null,
@@ -73,7 +84,8 @@ const toPublic = (p: PublicProperty) => ({
 const parseType = (raw?: string | null): PropertyType | null => {
   const t = normalizeText(raw ?? '');
   if (!t) return null;
-  if (t.includes('casa') && t.includes('terreno')) return PropertyType.Casa_y_terreno;
+  if (t.includes('casa') && t.includes('terreno'))
+    return PropertyType.Casa_y_terreno;
   if (t.includes('depart')) return PropertyType.Departamento;
   if (t.includes('finca') || t.includes('quinta')) return PropertyType.Finca;
   if (t.includes('lote')) return PropertyType.Lote;
@@ -103,7 +115,8 @@ export class AgentToolsService {
     private readonly recommendations: RecommendationsQueueService,
     private readonly core: CaptureCoreService,
     /** Opcional: en pruebas unitarias no se inyecta. */
-    @Optional() private readonly advisorNotices?: AppointmentAdvisorNoticesService,
+    @Optional()
+    private readonly advisorNotices?: AppointmentAdvisorNoticesService,
   ) {}
 
   // ── Propiedades (solo lectura, solo ofertables, solo campos públicos) ──────────────────────
@@ -114,12 +127,22 @@ export class AgentToolsService {
    * las herramientas: sin esto, al agendar en un turno posterior ya no sabe el código y la cita queda
    * "por confirmar".
    */
-  private async rememberInterest(claims: ConversationClaims, property: { id: string; code: string }, por: string) {
+  private async rememberInterest(
+    claims: ConversationClaims,
+    property: { id: string; code: string },
+    por: string,
+  ) {
     const { count } = await this.prisma.lead.updateMany({
       where: { id: claims.lid, propertyId: null },
       data: { propertyId: property.id },
     });
-    if (count) await this.core.addEvent(claims.lid, 'propiedad_interes', { codigo: property.code, por }, 'bot');
+    if (count)
+      await this.core.addEvent(
+        claims.lid,
+        'propiedad_interes',
+        { codigo: property.code, por },
+        'bot',
+      );
   }
 
   async searchProperties(
@@ -136,7 +159,11 @@ export class AgentToolsService {
       ...OFFERABLE_PROPERTY,
       ...(type ? { propertyType: type } : {}),
       ...(input.canton
-        ? { city: { name: { contains: input.canton.trim(), mode: 'insensitive' } } }
+        ? {
+            city: {
+              name: { contains: input.canton.trim(), mode: 'insensitive' },
+            },
+          }
         : {}),
       ...(input.precioMax || input.precioMin
         ? {
@@ -154,7 +181,8 @@ export class AgentToolsService {
       take: 5,
     });
     // Una sola opción: es la que el asistente le va a presentar. Con varias no se adivina.
-    if (claims && rows.length === 1) await this.rememberInterest(claims, rows[0], 'busqueda');
+    if (claims && rows.length === 1)
+      await this.rememberInterest(claims, rows[0], 'busqueda');
     return {
       total: rows.length,
       propiedades: rows.map(toPublic),
@@ -166,7 +194,10 @@ export class AgentToolsService {
 
   async propertyDetail(code: string, claims?: ConversationClaims) {
     const property = await this.prisma.property.findFirst({
-      where: { ...OFFERABLE_PROPERTY, code: { equals: code.trim(), mode: 'insensitive' } },
+      where: {
+        ...OFFERABLE_PROPERTY,
+        code: { equals: code.trim(), mode: 'insensitive' },
+      },
       select: {
         ...PUBLIC_PROPERTY_SELECT,
         files: {
@@ -178,7 +209,10 @@ export class AgentToolsService {
       },
     });
     if (!property) {
-      return { encontrada: false, nota: `No hay una propiedad disponible con el código ${code}.` };
+      return {
+        encontrada: false,
+        nota: `No hay una propiedad disponible con el código ${code}.`,
+      };
     }
     if (claims) await this.rememberInterest(claims, property, 'detalle');
     const fotos: string[] = [];
@@ -233,7 +267,11 @@ export class AgentToolsService {
   private async evidence(claims: ConversationClaims, messageId: string) {
     const message = await this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { content: true, direction: true, conversation: { select: { leadId: true } } },
+      select: {
+        content: true,
+        direction: true,
+        conversation: { select: { leadId: true } },
+      },
     });
     if (
       !message ||
@@ -250,7 +288,17 @@ export class AgentToolsService {
   private async loadLead(claims: ConversationClaims) {
     const lead = await this.prisma.lead.findUnique({
       where: { id: claims.lid },
-      include: { identity: true, client: true, property: { select: { code: true, propertyType: true, city: { select: { name: true } } } } },
+      include: {
+        identity: true,
+        client: true,
+        property: {
+          select: {
+            code: true,
+            propertyType: true,
+            city: { select: { name: true } },
+          },
+        },
+      },
     });
     if (!lead) throw new NotFoundException('Lead no encontrado');
     return lead;
@@ -276,7 +324,11 @@ export class AgentToolsService {
 
     const email = input.email?.trim().toLowerCase();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-      return { ok: false, error: 'correo_invalido', nota: 'El correo no parece válido; pídelo de nuevo con amabilidad.' };
+      return {
+        ok: false,
+        error: 'correo_invalido',
+        nota: 'El correo no parece válido; pídelo de nuevo con amabilidad.',
+      };
     }
     // WhatsApp dado por Messenger/Instagram (en un chat de WhatsApp el teléfono ya es la identidad).
     const givenPhone = input.phone?.trim() ? toE164(input.phone) : null;
@@ -288,7 +340,10 @@ export class AgentToolsService {
       };
     }
 
-    const { profile, changed } = mergeProfile(lead.profile as ClientProfile | null, input.interestFacts ?? []);
+    const { profile, changed } = mergeProfile(
+      lead.profile as ClientProfile | null,
+      input.interestFacts ?? [],
+    );
     const newHash = profileHash(profile);
     const profileChanged = changed.length > 0 && newHash !== lead.profileHash;
 
@@ -310,8 +365,12 @@ export class AgentToolsService {
       ...(givenPhone && givenPhone !== lead.phone ? { phone: givenPhone } : {}),
       ...(input.lastName ? { lastName } : {}),
       ...(email ? { email } : {}),
-      ...(profileChanged ? { profile: profile as Prisma.InputJsonValue, profileHash: newHash } : {}),
-      ...(preferences ? { contactPreferences: preferences as Prisma.InputJsonValue } : {}),
+      ...(profileChanged
+        ? { profile: profile as Prisma.InputJsonValue, profileHash: newHash }
+        : {}),
+      ...(preferences
+        ? { contactPreferences: preferences as Prisma.InputJsonValue }
+        : {}),
       ...(profileChanged &&
       (lead.stage === LeadStage.NUEVO || lead.stage === LeadStage.CONTACTADO)
         ? { stage: LeadStage.INTERESADO }
@@ -324,16 +383,31 @@ export class AgentToolsService {
     const newPhone = !knownPhone && !!givenPhone;
     let clientId = lead.clientId;
     const needsClientWrite =
-      profileChanged || !!preferences || !!email || !!input.firstName || !!input.lastName || newPhone;
+      profileChanged ||
+      !!preferences ||
+      !!email ||
+      !!input.firstName ||
+      !!input.lastName ||
+      newPhone;
 
     // Por Messenger/Instagram: si ya hay un cliente con ese WhatsApp, se vincula en lugar de duplicarlo.
     const existingByPhone =
-      !clientId && newPhone && firstName ? await this.prisma.client.findFirst({ where: { phone: givenPhone! } }) : null;
+      !clientId && newPhone && firstName
+        ? await this.prisma.client.findFirst({ where: { phone: givenPhone! } })
+        : null;
     if (existingByPhone) {
       clientId = existingByPhone.id;
       leadData.client = { connect: { id: existingByPhone.id } };
-      await this.prisma.contactIdentity.update({ where: { id: lead.identityId }, data: { clientId: existingByPhone.id } });
-      await this.core.addEvent(lead.id, 'cliente_vinculado', { clientId: existingByPhone.id, por: 'telefono' }, 'bot');
+      await this.prisma.contactIdentity.update({
+        where: { id: lead.identityId },
+        data: { clientId: existingByPhone.id },
+      });
+      await this.core.addEvent(
+        lead.id,
+        'cliente_vinculado',
+        { clientId: existingByPhone.id, por: 'telefono' },
+        'bot',
+      );
     } else if (!clientId && firstName && phone && needsClientWrite) {
       const client = await this.prisma.client.create({
         data: {
@@ -341,11 +415,14 @@ export class AgentToolsService {
           lastName: lastName ?? '',
           phone,
           email: email ?? null,
-          interestDescription: profileChanged ? upsertAssistantBlock(null, profile) : null,
+          interestDescription: profileChanged
+            ? upsertAssistantBlock(null, profile)
+            : null,
           notes: preferences
             ? appendAssistantNote(null, input.contactRestriction!.text, quote)
             : null,
-          contactPreferences: (preferences as Prisma.InputJsonValue) ?? undefined,
+          contactPreferences:
+            (preferences as Prisma.InputJsonValue) ?? undefined,
           userId: lead.assignedUserId,
         },
       });
@@ -355,29 +432,57 @@ export class AgentToolsService {
         where: { id: lead.identityId },
         data: { clientId: client.id },
       });
-      await this.core.addEvent(lead.id, 'cliente_creado', { clientId: client.id }, 'bot');
+      await this.core.addEvent(
+        lead.id,
+        'cliente_creado',
+        { clientId: client.id },
+        'bot',
+      );
     } else if (clientId && needsClientWrite) {
       const client = lead.client!;
       await this.prisma.client.update({
         where: { id: clientId },
         data: {
-          ...(profileChanged ? { interestDescription: upsertAssistantBlock(client.interestDescription, profile) } : {}),
+          ...(profileChanged
+            ? {
+                interestDescription: upsertAssistantBlock(
+                  client.interestDescription,
+                  profile,
+                ),
+              }
+            : {}),
           ...(preferences
             ? {
-                notes: appendAssistantNote(client.notes, input.contactRestriction!.text, quote),
+                notes: appendAssistantNote(
+                  client.notes,
+                  input.contactRestriction!.text,
+                  quote,
+                ),
                 contactPreferences: preferences as Prisma.InputJsonValue,
               }
             : {}),
           ...(email && !client.email ? { email } : {}),
-          ...(firstName && input.firstName && (!client.firstName || client.firstName === phone) ? { firstName } : {}),
-          ...(lastName && input.lastName && !client.lastName ? { lastName } : {}),
+          ...(firstName &&
+          input.firstName &&
+          (!client.firstName || client.firstName === phone)
+            ? { firstName }
+            : {}),
+          ...(lastName && input.lastName && !client.lastName
+            ? { lastName }
+            : {}),
         },
       });
     }
 
     await this.prisma.lead.update({ where: { id: lead.id }, data: leadData });
     if (leadData.stage && leadData.stage !== lead.stage) {
-      await this.core.notifyStageChange(lead, lead.stage, leadData.stage as LeadStage, null, 'lo detectó el asistente');
+      await this.core.notifyStageChange(
+        lead,
+        lead.stage,
+        leadData.stage as LeadStage,
+        null,
+        'lo detectó el asistente',
+      );
     }
     if (changed.length || preferences || input.firstName || email || newPhone) {
       await this.core.addEvent(
@@ -396,7 +501,8 @@ export class AgentToolsService {
         'bot',
       );
     }
-    if (profileChanged && clientId) await this.recommendations.enqueueClient(clientId);
+    if (profileChanged && clientId)
+      await this.recommendations.enqueueClient(clientId);
 
     const savedPhone = phone;
     return {
@@ -408,7 +514,10 @@ export class AgentToolsService {
         telefono_whatsapp: savedPhone,
         perfil: renderProfile(profile),
       },
-      faltan: [!firstName ? 'nombre' : null, !savedPhone ? 'telefono_whatsapp' : null].filter(Boolean),
+      faltan: [
+        !firstName ? 'nombre' : null,
+        !savedPhone ? 'telefono_whatsapp' : null,
+      ].filter(Boolean),
     };
   }
 
@@ -421,9 +530,15 @@ export class AgentToolsService {
     const firstName = lead.firstName ?? lead.client?.firstName ?? null;
     return {
       listo: !!firstName && !!phone,
-      faltan: [!firstName ? 'nombre' : null, !phone ? 'telefono_whatsapp' : null].filter(Boolean),
+      faltan: [
+        !firstName ? 'nombre' : null,
+        !phone ? 'telefono_whatsapp' : null,
+      ].filter(Boolean),
       cliente: {
-        nombre: [firstName, lead.lastName ?? lead.client?.lastName].filter(Boolean).join(' ') || null,
+        nombre:
+          [firstName, lead.lastName ?? lead.client?.lastName]
+            .filter(Boolean)
+            .join(' ') || null,
         telefono: phone,
         correo: lead.email ?? lead.client?.email ?? null,
       },
@@ -434,8 +549,11 @@ export class AgentToolsService {
         margen_min: settings?.visitMarginMin ?? 40,
         anticipacion_min_horas: settings?.minNoticeHours ?? 2,
         max_visitas_dia: settings?.maxVisitsPerDay ?? null,
-        dias_no_laborables: (settings?.nonWorkingDays ?? []).map((d) => d.toISOString().slice(0, 10)),
-        restricciones_cliente: lead.client?.contactPreferences ?? lead.contactPreferences ?? null,
+        dias_no_laborables: (settings?.nonWorkingDays ?? []).map((d) =>
+          d.toISOString().slice(0, 10),
+        ),
+        restricciones_cliente:
+          lead.client?.contactPreferences ?? lead.contactPreferences ?? null,
       },
     };
   }
@@ -443,18 +561,27 @@ export class AgentToolsService {
   async registerAppointment(
     claims: ConversationClaims,
     /** Sin googleEventId: Google no respondió; la cita queda pendiente de sincronizar (AppointmentGoogleSyncService). */
-    input: { googleEventId?: string | null; startsAt: string; endsAt: string; propertyCode?: string },
+    input: {
+      googleEventId?: string | null;
+      startsAt: string;
+      endsAt: string;
+      propertyCode?: string;
+    },
   ) {
     const lead = await this.loadLead(claims);
     const property = input.propertyCode
       ? await this.prisma.property.findFirst({
-          where: { code: { equals: input.propertyCode, mode: 'insensitive' }, deletedAt: null },
+          where: {
+            code: { equals: input.propertyCode, mode: 'insensitive' },
+            deletedAt: null,
+          },
           select: { id: true, code: true },
         })
       : null;
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(input.endsAt);
-    if (!(startsAt < endsAt)) throw new BadRequestException('Rango de cita inválido');
+    if (!(startsAt < endsAt))
+      throw new BadRequestException('Rango de cita inválido');
 
     const base = {
       leadId: lead.id,
@@ -470,11 +597,17 @@ export class AgentToolsService {
     const googleEventId = input.googleEventId || null;
     // Si el mismo evento cambia de hora, los recordatorios se vuelven a programar.
     const previous = googleEventId
-      ? await this.prisma.appointment.findUnique({ where: { googleEventId }, select: { startsAt: true } })
+      ? await this.prisma.appointment.findUnique({
+          where: { googleEventId },
+          select: { startsAt: true },
+        })
       : null;
-    const moved = !!previous && previous.startsAt.getTime() !== startsAt.getTime();
+    const moved =
+      !!previous && previous.startsAt.getTime() !== startsAt.getTime();
     const appointment = !googleEventId
-      ? await this.prisma.appointment.create({ data: { ...base, googleSyncPending: true } })
+      ? await this.prisma.appointment.create({
+          data: { ...base, googleSyncPending: true },
+        })
       : await this.prisma.appointment.upsert({
           where: { googleEventId },
           create: { ...base, googleEventId },
@@ -502,10 +635,30 @@ export class AgentToolsService {
         ...(property && !lead.propertyId ? { propertyId: property.id } : {}),
       },
     });
-    await this.core.notifyStageChange(lead, lead.stage, LeadStage.CITA_AGENDADA, null, 'cita agendada por el asistente');
-    await this.core.addEvent(lead.id, 'cita', { appointmentId: appointment.id, startsAt, propertyCode: property?.code }, 'bot');
-    const who = [lead.firstName, lead.lastName].filter(Boolean).join(' ') || lead.identity.externalId;
-    const when = startsAt.toLocaleString('es-EC', { timeZone: 'America/Guayaquil', weekday: 'long', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    await this.core.notifyStageChange(
+      lead,
+      lead.stage,
+      LeadStage.CITA_AGENDADA,
+      null,
+      'cita agendada por el asistente',
+    );
+    await this.core.addEvent(
+      lead.id,
+      'cita',
+      { appointmentId: appointment.id, startsAt, propertyCode: property?.code },
+      'bot',
+    );
+    const who =
+      [lead.firstName, lead.lastName].filter(Boolean).join(' ') ||
+      lead.identity.externalId;
+    const when = startsAt.toLocaleString('es-EC', {
+      timeZone: 'America/Guayaquil',
+      weekday: 'long',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
     await this.core.notifyOwnerOrAdmins(
       lead.assignedUserId,
       'Nueva cita agendada por el asistente',
@@ -514,40 +667,83 @@ export class AgentToolsService {
     );
     // Aviso al agente asignado (WhatsApp por la línea ADMIN + notificación). Nunca corta el agendamiento.
     if (appointment.assignedUserId && !appointment.assignedNoticeAt) {
-      await this.advisorNotices?.noticeAssigned(appointment.id).catch(() => undefined);
+      await this.advisorNotices
+        ?.noticeAssigned(appointment.id)
+        .catch(() => undefined);
     }
     return { ok: true, appointmentId: appointment.id };
   }
 
   // ── Traspaso a un asesor ───────────────────────────────────────────────────────────────
 
-  async handoff(claims: ConversationClaims, reason: string) {
+  /**
+   * Pasa la conversación a un asesor. `blocked` viene cuando el traspaso lo causó una respuesta bloqueada por el
+   * auditor: la nota interna y el aviso llevan el motivo real (y lo que el asistente quería responder, salvo que
+   * tuviera datos sensibles).
+   */
+  async handoff(
+    claims: ConversationClaims,
+    reason: string,
+    blocked?: { reason?: string | null; reply?: string | null },
+  ) {
     const lead = await this.loadLead(claims);
     await this.prisma.$transaction([
-      this.prisma.lead.update({ where: { id: lead.id }, data: { botPaused: true } }),
-      this.prisma.conversation.update({ where: { id: claims.cid }, data: { botPaused: true } }),
+      this.prisma.lead.update({
+        where: { id: lead.id },
+        data: { botPaused: true },
+      }),
+      this.prisma.conversation.update({
+        where: { id: claims.cid },
+        data: { botPaused: true },
+      }),
     ]);
-    await this.core.addEvent(lead.id, 'traspaso', { motivo: reason }, 'bot');
+    if (blocked?.reason) reason = 'el asistente no pudo enviar su respuesta';
+    await this.core.addEvent(
+      lead.id,
+      'traspaso',
+      {
+        motivo: reason,
+        ...(blocked?.reason ? { bloqueo: blocked.reason } : {}),
+      },
+      'bot',
+    );
 
-    const prefs = (lead.client?.contactPreferences ?? lead.contactPreferences) as ContactPreferences | null;
+    const prefs = (lead.client?.contactPreferences ??
+      lead.contactPreferences) as ContactPreferences | null;
     const warning = preferencesSummary(prefs);
-    const who = [lead.firstName ?? lead.client?.firstName, lead.lastName ?? lead.client?.lastName].filter(Boolean).join(' ') || 'Sin nombre';
+    const who =
+      [
+        lead.firstName ?? lead.client?.firstName,
+        lead.lastName ?? lead.client?.lastName,
+      ]
+        .filter(Boolean)
+        .join(' ') || 'Sin nombre';
     const phone = this.leadPhone(lead) ?? '—';
-    const profile = lead.profile ? renderProfile(lead.profile as ClientProfile) : 'Sin intereses captados.';
+    const profile = lead.profile
+      ? renderProfile(lead.profile as ClientProfile)
+      : 'Sin intereses captados.';
     const note = [
       warning,
       `🤝 Traspaso del asistente — motivo: ${reason}`,
+      blocked?.reason ? `⛔ ${blocked.reason}` : null,
+      blocked?.reply
+        ? `El asistente quería responder: «${blocked.reply}»`
+        : null,
       `Cliente: ${who} · ${phone} · ref ${lead.refCode}`,
       `Interés: ${profile}`,
-      lead.property ? `Propiedad: ${lead.property.code} (${TYPE_LABEL[lead.property.propertyType]}${lead.property.city ? `, ${lead.property.city.name}` : ''})` : null,
+      lead.property
+        ? `Propiedad: ${lead.property.code} (${TYPE_LABEL[lead.property.propertyType]}${lead.property.city ? `, ${lead.property.city.name}` : ''})`
+        : null,
     ]
       .filter(Boolean)
       .join('\n');
 
     await this.core.notifyOwnerOrAdmins(
       lead.assignedUserId,
-      'Cliente pide hablar con un asesor',
-      `${who} (${phone}): ${reason}${warning ? ` · ${warning}` : ''}`,
+      blocked?.reason
+        ? 'El asistente pasó la conversación a un asesor'
+        : 'Cliente pide hablar con un asesor',
+      `${who} (${phone}): ${blocked?.reason ?? reason}${warning ? ` · ${warning}` : ''}`,
       lead,
     );
     return { ok: true, nota_interna: note };
@@ -557,14 +753,21 @@ export class AgentToolsService {
 
   async setAlertsPreference(
     claims: ConversationClaims,
-    input: { preference: 'REQUESTED' | 'OPTED_OUT'; evidenceMessageId: string; criteria?: string },
+    input: {
+      preference: 'REQUESTED' | 'OPTED_OUT';
+      evidenceMessageId: string;
+      criteria?: string;
+    },
   ) {
     const quote = await this.evidence(claims, input.evidenceMessageId);
     const lead = await this.loadLead(claims);
     if (!lead.clientId) {
       return {
         ok: false,
-        faltan: [!lead.firstName ? 'nombre' : null, !this.leadPhone(lead) ? 'telefono_whatsapp' : null].filter(Boolean),
+        faltan: [
+          !lead.firstName ? 'nombre' : null,
+          !this.leadPhone(lead) ? 'telefono_whatsapp' : null,
+        ].filter(Boolean),
         nota: 'Primero guarda el nombre (y el WhatsApp, en el campo phone, si escribe por Messenger/Instagram) con guardar_datos_cliente.',
       };
     }
@@ -574,10 +777,18 @@ export class AgentToolsService {
         alertsPreference: input.preference as AlertsPreference,
         alertsPreferenceAt: new Date(),
         alertsPreferenceSource: 'bot',
-        alertsPreferenceEvidence: { message_id: input.evidenceMessageId, text: quote.slice(0, 300) },
+        alertsPreferenceEvidence: {
+          message_id: input.evidenceMessageId,
+          text: quote.slice(0, 300),
+        },
       },
     });
-    await this.core.addEvent(lead.id, 'aviso', { preferencia: input.preference, criterio: input.criteria ?? null }, 'bot');
+    await this.core.addEvent(
+      lead.id,
+      'aviso',
+      { preferencia: input.preference, criterio: input.criteria ?? null },
+      'bot',
+    );
     return { ok: true, preferencia: input.preference };
   }
 }

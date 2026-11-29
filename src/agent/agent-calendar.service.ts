@@ -3,7 +3,10 @@ import { AppointmentStatus } from '@prisma/client';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AgentToolsService } from './agent-tools.service';
-import { AppointmentGoogleSyncService, googleErrorText } from '../google-calendar/appointment-google-sync.service';
+import {
+  AppointmentGoogleSyncService,
+  googleErrorText,
+} from '../google-calendar/appointment-google-sync.service';
 import type { ConversationClaims } from './conversation-token';
 
 /**
@@ -72,7 +75,9 @@ export const withinVisitHours = (
 ): boolean => {
   const { ymd, dow } = ecParts(t);
   if (rules.nonWorking.has(ymd)) return false;
-  return (rules.hours[String(dow)] ?? []).some(([from, to]) => t >= ecToUtc(ymd, from) && t + durMs <= ecToUtc(ymd, to));
+  return (rules.hours[String(dow)] ?? []).some(
+    ([from, to]) => t >= ecToUtc(ymd, from) && t + durMs <= ecToUtc(ymd, to),
+  );
 };
 
 /**
@@ -82,7 +87,8 @@ export const withinVisitHours = (
  */
 export const parseVisitStart = (raw: string | null | undefined): number => {
   const s = String(raw ?? '').trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(s)) return Date.parse(`${s}-05:00`);
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(s))
+    return Date.parse(`${s}-05:00`);
   return Date.parse(s);
 };
 
@@ -103,11 +109,18 @@ const clashes = (t: number, durMs: number, marginMs: number, busy: Busy[]) =>
 const blockedByClient = (t: number, prefs: ClientPrefs) => {
   const p = ecParts(t);
   if (prefs.no_contact_until && p.ymd < prefs.no_contact_until) return true;
-  if (Array.isArray(prefs.allowed_days) && prefs.allowed_days.length && !prefs.allowed_days.includes(p.dow)) {
+  if (
+    Array.isArray(prefs.allowed_days) &&
+    prefs.allowed_days.length &&
+    !prefs.allowed_days.includes(p.dow)
+  ) {
     return true;
   }
   return (prefs.no_contact_windows ?? []).some(
-    (w) => (w.days ?? []).includes(p.dow) && p.min >= toMin(w.from) && p.min < toMin(w.to),
+    (w) =>
+      (w.days ?? []).includes(p.dow) &&
+      p.min >= toMin(w.from) &&
+      p.min < toMin(w.to),
   );
 };
 
@@ -140,11 +153,17 @@ export class AgentCalendarService {
       const check = await this.tools.bookingCheck(claims);
       const rules = this.toRules(check.reglas_agenda);
       const raw = String(diaInput ?? '').slice(0, 10);
-      const todayEc = new Date(Date.now() + OFFSET_MIN * 60000).toISOString().slice(0, 10);
-      const dia = /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw >= todayEc ? raw : todayEc;
+      const todayEc = new Date(Date.now() + OFFSET_MIN * 60000)
+        .toISOString()
+        .slice(0, 10);
+      const dia =
+        /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw >= todayEc ? raw : todayEc;
 
       const startUtc = Date.parse(`${dia}T00:00:00Z`) - OFFSET_MIN * 60000;
-      const busy = await this.busyIntervals(new Date(startUtc), new Date(startUtc + 8 * 86400000));
+      const busy = await this.busyIntervals(
+        new Date(startUtc),
+        new Date(startUtc + 8 * 86400000),
+      );
 
       const durMs = rules.durMin * 60000;
       const marginMs = rules.marginMin * 60000;
@@ -152,7 +171,9 @@ export class AgentCalendarService {
       const opciones: { inicio: string; texto: string }[] = [];
 
       for (let i = 0; i < 8 && opciones.length < 3; i++) {
-        const ymd = new Date(Date.parse(`${dia}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10);
+        const ymd = new Date(Date.parse(`${dia}T00:00:00Z`) + i * 86400000)
+          .toISOString()
+          .slice(0, 10);
         const dow = new Date(`${ymd}T12:00:00Z`).getUTCDay() || 7;
         if (rules.nonWorking.has(ymd)) continue;
 
@@ -163,7 +184,12 @@ export class AgentCalendarService {
             t + durMs <= ecToUtc(ymd, to) && perDay < 2 && opciones.length < 3;
             t += 30 * 60000
           ) {
-            if (t < minStart || blockedByClient(t, rules.prefs) || clashes(t, durMs, marginMs, busy)) continue;
+            if (
+              t < minStart ||
+              blockedByClient(t, rules.prefs) ||
+              clashes(t, durMs, marginMs, busy)
+            )
+              continue;
             opciones.push({ inicio: new Date(t).toISOString(), texto: fmt(t) });
             perDay++;
             t += 120 * 60000; // separa las opciones del mismo día
@@ -172,20 +198,32 @@ export class AgentCalendarService {
       }
 
       return opciones.length
-        ? { opciones, nota: 'Ofrece SOLO estas opciones, con su texto tal cual. Para agendar usa el campo inicio exacto.' }
+        ? {
+            opciones,
+            nota: 'Ofrece SOLO estas opciones, con su texto tal cual. Para agendar usa el campo inicio exacto.',
+          }
         : {
             opciones: [],
             nota: 'No hay horarios libres en los próximos días con las reglas de agenda. No inventes horarios: ofrece pasar con un asesor.',
           };
     } catch (error) {
       // Solo llega aquí un fallo de la propia plataforma: Google ya no corta la disponibilidad (ver busyIntervals).
-      this.logger.warn(`Disponibilidad no disponible: ${googleErrorText(error)}`);
-      return { opciones: [], motivo: 'agenda_no_disponible', nota: NO_AGENDA_NOTE };
+      this.logger.warn(
+        `Disponibilidad no disponible: ${googleErrorText(error)}`,
+      );
+      return {
+        opciones: [],
+        motivo: 'agenda_no_disponible',
+        nota: NO_AGENDA_NOTE,
+      };
     }
   }
 
   /** Revalida el horario, confirma que siga libre, crea el evento y registra la cita. */
-  async book(claims: ConversationClaims, input: { inicio: string; codigo?: string }) {
+  async book(
+    claims: ConversationClaims,
+    input: { inicio: string; codigo?: string },
+  ) {
     const check = await this.tools.bookingCheck(claims);
     if (!check.listo) {
       return {
@@ -213,7 +251,10 @@ export class AgentCalendarService {
       };
     }
 
-    const busy = await this.busyIntervals(new Date(t - marginMs), new Date(t + durMs + marginMs));
+    const busy = await this.busyIntervals(
+      new Date(t - marginMs),
+      new Date(t + durMs + marginMs),
+    );
     if (clashes(t, durMs, marginMs, busy)) {
       return {
         ok: false,
@@ -224,7 +265,10 @@ export class AgentCalendarService {
 
     // El código que manda el agente puede venir vacío o mal escrito (p. ej. el sector en vez del código):
     // entonces vale la propiedad de interés del lead. Un código que no existe nunca llega a la cita.
-    const p = await this.resolveProperty([input.codigo, check.propiedad_interes]);
+    const p = await this.resolveProperty([
+      input.codigo,
+      check.propiedad_interes,
+    ]);
     const code = p?.codigo || 'por confirmar';
 
     // 1) La cita se registra en la plataforma (fuente de verdad), sin depender de Google.
@@ -247,7 +291,9 @@ export class AgentCalendarService {
 
   /** La primera propiedad ofertable que exista entre los códigos dados. */
   private async resolveProperty(codes: (string | null | undefined)[]) {
-    for (const raw of new Set(codes.map((c) => String(c ?? '').trim()).filter(Boolean))) {
+    for (const raw of new Set(
+      codes.map((c) => String(c ?? '').trim()).filter(Boolean),
+    )) {
       const property = await this.tools.propertyDetail(raw);
       if ('codigo' in property && property.codigo) return property;
     }
@@ -256,7 +302,9 @@ export class AgentCalendarService {
 
   private toRules(raw: RawRules): Rules {
     return {
-      hours: (raw.horario_visitas as Record<string, [string, string][]> | null) ?? DEFAULT_HOURS,
+      hours:
+        (raw.horario_visitas as Record<string, [string, string][]> | null) ??
+        DEFAULT_HOURS,
       durMin: raw.duracion_min || 40,
       marginMin: raw.margen_min ?? 40,
       minNoticeHours: raw.anticipacion_min_horas ?? 2,
@@ -272,18 +320,30 @@ export class AgentCalendarService {
   private async busyIntervals(timeMin: Date, timeMax: Date): Promise<Busy[]> {
     const appointments = await this.prisma.appointment.findMany({
       where: {
-        status: { in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA] },
+        status: {
+          in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA],
+        },
         startsAt: { lt: timeMax },
         endsAt: { gt: timeMin },
       },
       select: { startsAt: true, endsAt: true },
     });
-    const busy: Busy[] = appointments.map((a) => ({ s: a.startsAt.getTime(), e: a.endsAt.getTime() }));
+    const busy: Busy[] = appointments.map((a) => ({
+      s: a.startsAt.getTime(),
+      e: a.endsAt.getTime(),
+    }));
     try {
       const intervals = await this.calendar.freeBusy(timeMin, timeMax);
-      busy.push(...intervals.map((b) => ({ s: Date.parse(b.start), e: Date.parse(b.end) })));
+      busy.push(
+        ...intervals.map((b) => ({
+          s: Date.parse(b.start),
+          e: Date.parse(b.end),
+        })),
+      );
     } catch (error) {
-      this.logger.warn(`Google Calendar no respondió; disponibilidad solo con las citas de la plataforma: ${googleErrorText(error)}`);
+      this.logger.warn(
+        `Google Calendar no respondió; disponibilidad solo con las citas de la plataforma: ${googleErrorText(error)}`,
+      );
     }
     return busy;
   }

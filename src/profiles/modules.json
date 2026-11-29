@@ -82,7 +82,8 @@
     "group": "crm",
     "actions": [
       "access",
-      "edit"
+      "edit",
+      "delete"
     ]
   },
   {

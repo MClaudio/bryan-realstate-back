@@ -19,11 +19,19 @@ import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { REDIS_CLIENT, buildRedisOptions } from '../redis/redis.module';
-import { agentLockKey, ClientFlowService } from '../lead-capture/client-flow.service';
+import {
+  agentLockKey,
+  ClientFlowService,
+} from '../lead-capture/client-flow.service';
 import { WhatsappLinesService } from '../lead-capture/whatsapp-lines.service';
 import { AgentToolsService } from './agent-tools.service';
 import { signConversationToken } from './conversation-token';
-import { ClientProfile, ContactPreferences, preferencesSummary, renderProfile } from './client-profile';
+import {
+  ClientProfile,
+  ContactPreferences,
+  preferencesSummary,
+  renderProfile,
+} from './client-profile';
 import { allowedHosts } from './allowed-hosts';
 import { FALLBACK_HISTORY_NOTE, isFallbackMessage } from './fallback-message';
 import { whenLabel } from '../outreach/outreach-rules';
@@ -69,11 +77,21 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
     const connection = buildRedisOptions(this.config);
     this.queue = new Queue(QUEUE, {
       connection,
-      defaultJobOptions: { attempts: 2, backoff: { type: 'fixed', delay: 5000 }, removeOnComplete: true, removeOnFail: 200 },
+      defaultJobOptions: {
+        attempts: 2,
+        backoff: { type: 'fixed', delay: 5000 },
+        removeOnComplete: true,
+        removeOnFail: 200,
+      },
     });
-    this.worker = new Worker(QUEUE, (job) => this.process(job), { connection, concurrency: 3 });
+    this.worker = new Worker(QUEUE, (job) => this.process(job), {
+      connection,
+      concurrency: 3,
+    });
     this.worker.on('failed', (job, err) =>
-      this.logger.error(`Agente falló en ${job?.data.conversationId ?? '?'}: ${err.message}`),
+      this.logger.error(
+        `Agente falló en ${job?.data.conversationId ?? '?'}: ${err.message}`,
+      ),
     );
   }
 
@@ -93,64 +111,111 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         if (state === 'delayed' || state === 'waiting') await existing.remove();
         else if (state === 'active') {
           // Ya responde: se agenda otra pasada para lo que llegue mientras tanto.
-          await this.queue.add('reply', { conversationId }, { jobId: `${jobId}-${Date.now()}`, delay: DEBOUNCE_MS });
+          await this.queue.add(
+            'reply',
+            { conversationId },
+            { jobId: `${jobId}-${Date.now()}`, delay: DEBOUNCE_MS },
+          );
           return;
         } else await existing.remove().catch(() => undefined);
       }
-      await this.queue.add('reply', { conversationId }, { jobId, delay: DEBOUNCE_MS });
+      await this.queue.add(
+        'reply',
+        { conversationId },
+        { jobId, delay: DEBOUNCE_MS },
+      );
     } catch (error) {
-      this.logger.warn(`No se pudo agendar al agente: ${error instanceof Error ? error.message : error}`);
+      this.logger.warn(
+        `No se pudo agendar al agente: ${error instanceof Error ? error.message : error}`,
+      );
     }
   }
 
   private async process(job: Job<{ conversationId: string }>): Promise<void> {
     const { conversationId } = job.data;
     const lockKey = agentLockKey(conversationId);
-    const got = await this.redis.set(lockKey, job.id ?? '1', 'EX', LOCK_TTL_SECONDS, 'NX');
+    const got = await this.redis.set(
+      lockKey,
+      job.id ?? '1',
+      'EX',
+      LOCK_TTL_SECONDS,
+      'NX',
+    );
     if (got !== 'OK') {
-      await this.queue?.add('reply', { conversationId }, { jobId: `conv-${conversationId}-${Date.now()}`, delay: 5000 });
+      await this.queue?.add(
+        'reply',
+        { conversationId },
+        { jobId: `conv-${conversationId}-${Date.now()}`, delay: 5000 },
+      );
       return;
     }
     try {
       const payload = await this.buildPayload(conversationId);
       if (!payload) return;
-      const result = await this.n8n.call('bre-31-agente-clientes', payload, 120_000);
-      if (!result.ok) throw new Error(`BRE-31: ${result.error ?? result.status}`);
+      const result = await this.n8n.call(
+        'bre-31-agente-clientes',
+        payload,
+        120_000,
+      );
+      if (!result.ok)
+        throw new Error(`BRE-31: ${result.error ?? result.status}`);
     } finally {
       await this.redis.del(lockKey).catch(() => undefined);
     }
   }
 
   /** Arma lo que recibe el agente. null = ya no corresponde responder. */
-  async buildPayload(conversationId: string): Promise<Record<string, unknown> | null> {
+  async buildPayload(
+    conversationId: string,
+  ): Promise<Record<string, unknown> | null> {
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       include: {
-        lead: { include: { identity: true, client: true, property: { select: { code: true } } } },
+        lead: {
+          include: {
+            identity: true,
+            client: true,
+            property: { select: { code: true } },
+          },
+        },
         messages: { orderBy: { sentAt: 'desc' }, take: HISTORY_SIZE },
       },
     });
     if (!conversation?.lead) return null;
     const lead = conversation.lead;
-    const line = conversation.lineCode ? await this.lines.byCode(conversation.lineCode) : null;
-    const decision = await this.clientFlow.shouldAgentReply(line, conversation, lead);
+    const line = conversation.lineCode
+      ? await this.lines.byCode(conversation.lineCode)
+      : null;
+    const decision = await this.clientFlow.shouldAgentReply(
+      line,
+      conversation,
+      lead,
+    );
     if (!decision.reply) return null;
 
     const history = [...conversation.messages].reverse();
-    const lastOut = [...history].reverse().find((m) => m.direction === MessageDirection.OUT);
+    const lastOut = [...history]
+      .reverse()
+      .find((m) => m.direction === MessageDirection.OUT);
     const pending = history.filter(
-      (m) => m.direction === MessageDirection.IN && (!lastOut || m.sentAt > lastOut.sentAt),
+      (m) =>
+        m.direction === MessageDirection.IN &&
+        (!lastOut || m.sentAt > lastOut.sentAt),
     );
     if (!pending.length) return null; // ya se respondió todo
 
     const settings = await this.prisma.leadCaptureSettings.findFirst();
-    const property = lead.property?.code ? await this.tools.propertyDetail(lead.property.code) : null;
+    const property = lead.property?.code
+      ? await this.tools.propertyDetail(lead.property.code)
+      : null;
     const now = new Date();
     const [upcoming, template] = await Promise.all([
       this.prisma.appointment.findFirst({
         where: {
           leadId: lead.id,
-          status: { in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA] },
+          status: {
+            in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA],
+          },
           startsAt: { gt: new Date(now.getTime() - 3600_000) },
         },
         orderBy: { startsAt: 'asc' },
@@ -158,13 +223,24 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       }),
       // Plantilla enviada fuera de Chatwoot (recordatorio o seguimiento): no aparece en el historial.
       this.prisma.leadEvent.findFirst({
-        where: { leadId: lead.id, type: { in: ['recordatorio', 'seguimiento'] }, createdAt: { gte: new Date(now.getTime() - 7 * 86400_000) } },
+        where: {
+          leadId: lead.id,
+          type: { in: ['recordatorio', 'seguimiento'] },
+          createdAt: { gte: new Date(now.getTime() - 7 * 86400_000) },
+        },
         orderBy: { createdAt: 'desc' },
       }),
     ]);
-    const templateDetail = (template?.detail ?? null) as { ok?: boolean; texto?: string; botones?: string[] } | null;
-    const prefs = (lead.client?.contactPreferences ?? lead.contactPreferences) as ContactPreferences | null;
-    const isEvolution = conversation.lineCode === WhatsappLineCode.ADMIN || conversation.lineCode === WhatsappLineCode.ASESOR;
+    const templateDetail = (template?.detail ?? null) as {
+      ok?: boolean;
+      texto?: string;
+      botones?: string[];
+    } | null;
+    const prefs = (lead.client?.contactPreferences ??
+      lead.contactPreferences) as ContactPreferences | null;
+    const isEvolution =
+      conversation.lineCode === WhatsappLineCode.ADMIN ||
+      conversation.lineCode === WhatsappLineCode.ASESOR;
 
     return {
       conversationToken: signConversationToken(
@@ -178,14 +254,17 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         channel: conversation.channel,
         replyVia: isEvolution ? 'EVOLUTION' : 'CHATWOOT_BOT',
         chatwootConversationId: conversation.chatwootConversationId,
-        evolutionInstance: isEvolution ? line?.evolutionInstance ?? null : null,
+        evolutionInstance: isEvolution
+          ? (line?.evolutionInstance ?? null)
+          : null,
         // Por Messenger/Instagram: el WhatsApp que dio el cliente (guardar_datos_cliente → phone).
         phone:
           lead.identity.kind === IdentityKind.PHONE
             ? lead.identity.externalId
             : lead.client?.phone || lead.phone || null,
         isMessengerOrInstagram:
-          conversation.channel === LeadChannel.MESSENGER || conversation.channel === LeadChannel.INSTAGRAM,
+          conversation.channel === LeadChannel.MESSENGER ||
+          conversation.channel === LeadChannel.INSTAGRAM,
       },
       lead: {
         ref: lead.refCode,
@@ -193,12 +272,17 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         firstName: lead.firstName ?? lead.client?.firstName ?? null,
         lastName: lead.lastName ?? lead.client?.lastName ?? null,
         email: lead.email ?? lead.client?.email ?? null,
-        known: lead.profile ? renderProfile(lead.profile as ClientProfile) : null,
+        known: lead.profile
+          ? renderProfile(lead.profile as ClientProfile)
+          : null,
         contactRestrictions: preferencesSummary(prefs),
         alertsPreference: lead.client?.alertsPreference ?? null,
         hasClient: !!lead.clientId,
       },
-      propertyOfInterest: property && 'encontrada' in property && property.encontrada ? property : null,
+      propertyOfInterest:
+        property && 'encontrada' in property && property.encontrada
+          ? property
+          : null,
       upcomingAppointment: upcoming
         ? {
             when: whenLabel(upcoming.startsAt, now),
@@ -210,9 +294,18 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         : null,
       recentTemplate:
         template && templateDetail?.ok && templateDetail.texto
-          ? { kind: template.type, text: templateDetail.texto, buttons: templateDetail.botones ?? [], sentAt: template.createdAt }
+          ? {
+              kind: template.type,
+              text: templateDetail.texto,
+              buttons: templateDetail.botones ?? [],
+              sentAt: template.createdAt,
+            }
           : null,
-      pendingMessages: pending.map((m) => ({ id: m.id, text: m.content ?? '', sentAt: m.sentAt })),
+      pendingMessages: pending.map((m) => ({
+        id: m.id,
+        text: m.content ?? '',
+        sentAt: m.sentAt,
+      })),
       history: history.map((m) => ({
         id: m.id,
         role:
@@ -223,12 +316,15 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
               : 'asesor',
         // El mensaje de respaldo ("te paso con un asesor") va marcado: no fue un traspaso real.
         text:
-          m.senderType === MessageSender.BOT && isFallbackMessage(m.content, settings?.guideMessages)
+          m.senderType === MessageSender.BOT &&
+          isFallbackMessage(m.content, settings?.guideMessages)
             ? `${FALLBACK_HISTORY_NOTE} ${m.content ?? ''}`
-            : m.content ?? '',
+            : (m.content ?? ''),
         sentAt: m.sentAt,
       })),
-      lastBotMessage: [...history].reverse().find((m) => m.senderType === MessageSender.BOT)?.content ?? null,
+      lastBotMessage:
+        [...history].reverse().find((m) => m.senderType === MessageSender.BOT)
+          ?.content ?? null,
       settings: {
         model: settings?.aiModel ?? 'gpt-5.4-mini',
         personaName: settings?.personaName ?? 'Sofía',
@@ -238,7 +334,9 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         companyWaNumber: settings?.companyWaNumber ?? null,
         guideMessages: settings?.guideMessages ?? null,
         privacyNoticeUrl: settings?.privacyNoticeUrl ?? null,
-        firstContact: history.filter((m) => m.senderType === MessageSender.BOT).length === 0,
+        firstContact:
+          history.filter((m) => m.senderType === MessageSender.BOT).length ===
+          0,
       },
       allowedHosts: allowedHosts(),
     };
