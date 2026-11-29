@@ -124,7 +124,13 @@ export class ChatwootProcessor implements OnModuleInit {
     const msg = data.message;
     if (!msg || msg.private || msg.messageType === 'activity') return 'IGNORED';
     const identityRef = this.identityFor(channel, data);
-    if (!identityRef) return 'IGNORED';
+    if (!identityRef) {
+      this.logger.warn(
+        `Chatwoot: mensaje ${msg.id ?? '?'} de ${this.channelLabel(channel)} ignorado: el contacto ${data.contact?.id ?? '?'} no trae ` +
+          (channel === LeadChannel.WHATSAPP_CLOUD ? 'teléfono' : 'sourceId (PSID/IGSID): revisa el nodo "Releer contacto" de BRE-30'),
+      );
+      return 'IGNORED';
+    }
 
     const incoming = msg.messageType === 'incoming';
     if (incoming && identityRef.kind === IdentityKind.PHONE && (await this.guard.isBlacklisted(identityRef.externalId))) {
