@@ -45,6 +45,8 @@ const META_CHECK_EVERY_MS = 24 * H;
 const WHATSAPP_CHECK_EVERY_MS = 6 * H;
 const OAUTH_STATE_TTL_S = 600;
 const FORCE_REFRESH_EVERY_S = 60;
+/** Comentarios para la plataforma + mensajería que BRE-10 reenvía a Chatwoot (comparten la app de Meta). */
+export const INSTAGRAM_WEBHOOK_FIELDS = 'comments,messages,messaging_postbacks,messaging_seen';
 
 const PROVIDERS: CredentialProvider[] = [
   CredentialProvider.META,
@@ -545,9 +547,16 @@ export class IntegrationCredentialsService {
 
     const api = this.meta(row);
     await api.subscribeApp({ appId, appSecret, object: 'page', fields: 'feed', callbackUrl, verifyToken });
-    if (c.igUserId) {
-      await api.subscribeApp({ appId, appSecret, object: 'instagram', fields: 'comments', callbackUrl, verifyToken });
-    }
+    // Siempre, aunque la página no tenga Instagram: la app la comparte Chatwoot, cuyos mensajes directos de
+    // Instagram llegan por esta misma URL y BRE-10 se los reenvía. Una sola URL por objeto en cada app.
+    await api.subscribeApp({
+      appId,
+      appSecret,
+      object: 'instagram',
+      fields: INSTAGRAM_WEBHOOK_FIELDS,
+      callbackUrl,
+      verifyToken,
+    });
     await api.subscribePage(c.pageId, pageToken, 'feed');
     await this.save(CredentialProvider.META, { config: { webhookSubscribedAt: new Date().toISOString() }, updatedById: userId });
     return { subscribed: true, instagram: !!c.igUserId, view: await this.viewOne(CredentialProvider.META) };

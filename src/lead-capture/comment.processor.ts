@@ -37,6 +37,8 @@ export interface MetaCommentData {
   authorName?: string | null;
   createdTime?: number | string | null;
   verb?: string | null;
+  /** entry.id del webhook de Meta: la página (FB) o la cuenta de Instagram que recibió el comentario. */
+  accountId?: string | null;
 }
 
 export interface Bre13Result {
@@ -98,6 +100,23 @@ export class CommentProcessor implements OnModuleInit {
     this.queue.register(IntegrationSource.TIKTOK, (event) => this.handle(event));
   }
 
+  /**
+   * ¿El comentario llegó a la página o a la cuenta de Instagram conectada? Sin accountId (eventos viejos), con
+   * el id "0" de las pruebas del panel de Meta o si Meta aún no está conectada, se acepta como antes.
+   */
+  private async isOwnAccount(platform: SocialPlatform, accountId?: string | null): Promise<boolean> {
+    const id = String(accountId ?? '').trim();
+    if (!id || id === '0') return true;
+    const row = await this.prisma.integrationCredential.findUnique({
+      where: { provider: 'META' },
+      select: { config: true },
+    });
+    const config = (row?.config ?? {}) as { pageId?: string; igUserId?: string };
+    if (!config.pageId) return true; // Meta aún no conectada en la plataforma
+    const own = platform === SocialPlatform.INSTAGRAM ? config.igUserId : config.pageId;
+    return !!own && String(own) === id;
+  }
+
   async handle(event: IntegrationEvent): Promise<void | 'IGNORED'> {
     const data = event.payload as unknown as MetaCommentData;
     if (!data?.commentId || !data.text || (data.verb && data.verb !== 'add')) return 'IGNORED';
@@ -108,6 +127,12 @@ export class CommentProcessor implements OnModuleInit {
           ? SocialPlatform.TIKTOK
           : SocialPlatform.FACEBOOK;
     const isTiktok = platform === SocialPlatform.TIKTOK;
+    // La app de Meta la comparten la plataforma y Chatwoot (otras empresas): solo cuentan los comentarios de la
+    // página / cuenta de Instagram conectada en Configuración → Conexiones. Los demás ni se guardan.
+    if (!isTiktok && !(await this.isOwnAccount(platform, data.accountId))) {
+      this.logger.debug(`Comentario de otra cuenta (${data.accountId}) ignorado`);
+      return 'IGNORED';
+    }
     const commentedAt = this.toDate(data.createdTime);
     const settings = await this.prisma.leadCaptureSettings.findFirst();
     const windowDays = settings?.commentWindowDays ?? 7;

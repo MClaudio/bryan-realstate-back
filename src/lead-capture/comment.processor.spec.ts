@@ -17,9 +17,22 @@ const property = {
   city: { name: 'Gualaceo' },
 };
 
-const makeWorld = (opts: { match?: Record<string, unknown>; post?: Record<string, unknown> | null; n8n?: unknown; duplicate?: boolean } = {}) => {
+const makeWorld = (
+  opts: {
+    match?: Record<string, unknown>;
+    post?: Record<string, unknown> | null;
+    n8n?: unknown;
+    duplicate?: boolean;
+    metaConfig?: Record<string, unknown> | null;
+  } = {},
+) => {
   const updates: Record<string, unknown>[] = [];
   const prisma = {
+    integrationCredential: {
+      findUnique: jest.fn(async () =>
+        opts.metaConfig === undefined ? { config: { pageId: 'page-1', igUserId: 'ig-1' } } : opts.metaConfig && { config: opts.metaConfig },
+      ),
+    },
     leadCaptureSettings: { findFirst: jest.fn(async () => ({ commentWindowDays: 7, companyWaNumber: '+593999999999', publicReplyVariants: [], defaultDmTemplate: null })) },
     socialComment: {
       create: jest.fn(async () => {
@@ -51,6 +64,39 @@ const makeWorld = (opts: { match?: Record<string, unknown>; post?: Record<string
 
 const event = (data: Record<string, unknown>) =>
   ({ payload: { platform: 'FACEBOOK', commentId: 'c1', postId: 'post-A', text: 'Gualaceo!', authorId: 'u1', authorName: 'Juan Pérez', createdTime: now, verb: 'add', ...data } }) as never;
+
+describe('CommentProcessor: solo la cuenta conectada (la app de Meta la comparte Chatwoot)', () => {
+  it('comentario en la página conectada: se procesa', async () => {
+    const w = makeWorld();
+    await w.processor.handle(event({ accountId: 'page-1' }));
+    expect(w.n8n.call).toHaveBeenCalled();
+  });
+
+  it('comentario en la página o el Instagram de otra empresa: se ignora sin guardarlo', async () => {
+    const w = makeWorld();
+    await expect(w.processor.handle(event({ accountId: 'page-otra' }))).resolves.toBe('IGNORED');
+    await expect(w.processor.handle(event({ platform: 'INSTAGRAM', accountId: 'ig-otra' }))).resolves.toBe('IGNORED');
+    expect(w.prisma.socialComment.create).not.toHaveBeenCalled();
+    expect(w.n8n.call).not.toHaveBeenCalled();
+  });
+
+  it('Instagram de otra cuenta cuando la página conectada no tiene Instagram: se ignora', async () => {
+    const w = makeWorld({ metaConfig: { pageId: 'page-1' } });
+    await expect(w.processor.handle(event({ platform: 'INSTAGRAM', accountId: 'ig-otra' }))).resolves.toBe('IGNORED');
+  });
+
+  it('sin accountId (eventos anteriores), con el id "0" de las pruebas de Meta o sin Meta conectada: como antes', async () => {
+    for (const [data, metaConfig] of [
+      [{}, undefined],
+      [{ accountId: '0' }, undefined],
+      [{ accountId: 'page-otra' }, null],
+    ] as const) {
+      const w = makeWorld({ metaConfig });
+      await w.processor.handle(event({ ...data }));
+      expect(w.prisma.socialComment.create).toHaveBeenCalled();
+    }
+  });
+});
 
 describe('CommentProcessor', () => {
   it('comentario con palabra clave: lead + DM solo texto con wa.me y ref + respuesta pública', async () => {

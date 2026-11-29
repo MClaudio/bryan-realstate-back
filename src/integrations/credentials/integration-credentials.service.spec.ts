@@ -233,6 +233,24 @@ describe('IntegrationCredentialsService', () => {
     expect(row.accessExpiresAt).toBeNull();
   });
 
+  it('Registrar webhooks: Instagram con comentarios y mensajería (Chatwoot comparte la app), aunque la página no tenga Instagram', async () => {
+    const ctx = setup();
+    await seed(ctx, 'META', {
+      config: { appId: '1', pageId: 'P1' },
+      secrets: { appSecret: 's', webhookVerifyToken: 'vt' },
+      accessToken: 'PAGE-TOKEN',
+    });
+    ctx.http.mockImplementation(async () => json({ success: true }));
+    await ctx.service.subscribeMetaWebhooks('https://n8n.example.com/webhook/bre/meta-x', 'u1');
+    const bodies = ctx.http.mock.calls
+      .filter(([url]) => String(url).endsWith('/1/subscriptions'))
+      .map(([, init]) => Object.fromEntries(new URLSearchParams(String((init as RequestInit).body))));
+    expect(bodies).toEqual([
+      expect.objectContaining({ object: 'page', fields: 'feed' }),
+      expect.objectContaining({ object: 'instagram', fields: 'comments,messages,messaging_postbacks,messaging_seen' }),
+    ]);
+  });
+
   it('OAuth: rechaza un state desconocido o de otro proveedor', async () => {
     const ctx = setup();
     await ctx.redis.set('bre:oauth-state:abc', 'TIKTOK');
