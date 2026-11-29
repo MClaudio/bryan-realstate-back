@@ -20,7 +20,8 @@ describe('DM de comentarios (solo texto)', () => {
     expect(dm).toContain('terreno en Gualaceo, 450 m², a USD 28.000');
     expect(dm).toContain('Cuenta con agua y luz.');
     expect(dm).toContain('https://wa.me/593999999999?text=');
-    expect(decodeURIComponent(dm)).toContain('Hola, me interesa P-001 (ref FB-AB12C)');
+    expect(decodeURIComponent(dm)).toContain('Hola, me interesa la propiedad de su publicación (ref FB-AB12C)');
+    expect(decodeURIComponent(dm)).not.toContain('P-001'); // el código es interno
     expect(dm).not.toMatch(/maps|goo\.gl|\.jpg|\.png/i);
   });
 
@@ -39,11 +40,18 @@ describe('DM de comentarios (solo texto)', () => {
     expect(validateDmTemplate('Ubicación: maps.app.goo.gl/abc')).toMatch(/no puede tener enlaces/);
     expect(validateDmTemplate('Hola {nombre}, {foto}')).toMatch(/\{foto\}/);
     expect(validateDmTemplate('Hola {nombre}, escríbenos: {link_whatsapp}')).toBeNull();
+    expect(validateDmTemplate('Te cuento de {codigo}')).toMatch(/\{codigo\}/); // código interno: ya no se permite
+    expect(validateDmTemplate('{tipo} en {sector}, {canton}')).toBeNull();
   });
 
   it('con varias propiedades pregunta cuál, sin adivinar', () => {
-    const dm = renderAmbiguousDm('Ana', [prop, { ...prop, code: 'P-002', propertyType: PropertyType.Casa }], null);
-    expect(dm).toContain('P-001 (terreno, Gualaceo) y P-002 (casa, Gualaceo)');
+    const dm = renderAmbiguousDm(
+      'Ana',
+      [prop, { ...prop, code: 'P-002', propertyType: PropertyType.Casa, referenceSector: 'El Centro' }],
+      null,
+    );
+    expect(dm).toContain('terreno en Gualaceo y casa en El Centro, Gualaceo');
+    expect(dm).not.toMatch(/P-00\d/); // el código es interno
     expect(dm).toContain('¿Cuál te interesa?');
   });
 });

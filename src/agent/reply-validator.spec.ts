@@ -142,3 +142,36 @@ describe('validateReply: cifras dichas en turnos anteriores', () => {
     expect(withHistory.status).toBe('OK');
   });
 });
+
+describe('validateReply: los códigos son internos y nunca llegan al cliente', () => {
+  const tool = { codigo: '01', tipo: 'Terreno', sector: 'Vicente Peña Reyes', canton: 'Gualaceo', precio_usd: 150000 };
+  const run = (reply: string, facts: unknown[] = [tool]) => validateReply({ reply, facts, allowedHosts: HOSTS });
+
+  it.each([
+    ['Te cuento del terreno (código 01) en Gualaceo.', 'Te cuento del terreno en Gualaceo.'],
+    ['Es el terreno con el código 01, en Vicente Peña Reyes.', 'Es el terreno, en Vicente Peña Reyes.'],
+    ['Código 01: terreno en Gualaceo.', 'terreno en Gualaceo.'],
+    ['El terreno COD-123 tiene agua y luz.', 'El terreno tiene agua y luz.'],
+    ['Gracias por escribir desde TikTok (ref TK-AB12C). ¿Qué buscas?', 'Gracias por escribir desde TikTok. ¿Qué buscas?'],
+  ])('quita el código: %s', (reply, expected) => {
+    const r = run(reply);
+    expect(r.violations).toContain('codigo_interno_quitado');
+    expect(r.messages.join(' ')).toBe(expected);
+    expect(r.status).toBe('CORRECTED');
+  });
+
+  it('quita un código con letras que vino de las herramientas aunque no vaya rotulado', () => {
+    const r = run('Te encantará GUA-12 en Gualaceo.', [{ codigo: 'GUA-12' }]);
+    expect(r.messages).toEqual(['Te encantará en Gualaceo.']);
+  });
+
+  it('no toca cifras, fechas ni la palabra "referencia"', () => {
+    const r = run('Como referencia, el lunes 1 de diciembre a las 09:00 tengo un espacio. Cuesta $150.000.');
+    expect(r.status).toBe('OK');
+    expect(r.violations).not.toContain('codigo_interno_quitado');
+  });
+
+  it('una respuesta que era solo el código se bloquea', () => {
+    expect(run('(código 01)').status).toBe('BLOCKED');
+  });
+});

@@ -57,7 +57,7 @@ describe('AppointmentRemindersService (BRE-40)', () => {
       expect.objectContaining({
         to: '593991234567',
         templateName: 'recordatorio_visita',
-        bodyParams: ['Juan', 'al terreno COD-123 en Gualaceo', 'mañana jueves 12 de noviembre a las 10:00'],
+        bodyParams: ['Juan', 'al terreno en Gualaceo', 'mañana jueves 12 de noviembre a las 10:00'],
         buttonPayloads: ['cita:appt-1:ok', 'cita:appt-1:cambiar'],
       }),
       30_000,
@@ -109,6 +109,6 @@ describe('AppointmentRemindersService (BRE-40)', () => {
   it('usa el teléfono del cliente si lo hay', async () => {
     const w = makeWorld([baseAppt({ client: { firstName: 'Juan Carlos', phone: '0987654321', contactPreferences: null } })]);
     await w.service.run(ec('2026-11-12T08:00:00'));
-    expect(w.n8n.call).toHaveBeenCalledWith('bre-40-recordatorio-cita', expect.objectContaining({ to: '593987654321', bodyParams: ['Juan', 'al terreno COD-123 en Gualaceo', 'hoy a las 10:00'] }), 30_000);
+    expect(w.n8n.call).toHaveBeenCalledWith('bre-40-recordatorio-cita', expect.objectContaining({ to: '593987654321', bodyParams: ['Juan', 'al terreno en Gualaceo', 'hoy a las 10:00'] }), 30_000);
   });
 });

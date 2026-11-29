@@ -56,14 +56,17 @@ describe('textos de las plantillas', () => {
   });
 
   it('propiedad con artículo correcto y cuerpo del recordatorio', () => {
-    expect(visitTarget(p)).toBe('al terreno COD-123 en Gualaceo');
-    expect(visitTarget({ ...p, propertyType: PropertyType.Casa })).toBe('a la casa COD-123 en Gualaceo');
+    // El código es interno: el cliente ve tipo, sector y cantón.
+    expect(visitTarget(p)).toBe('al terreno en Gualaceo');
+    expect(visitTarget({ ...p, referenceSector: 'Vicente Peña Reyes' })).toBe('al terreno en Vicente Peña Reyes, Gualaceo');
+    expect(visitTarget({ ...p, propertyType: PropertyType.Casa })).toBe('a la casa en Gualaceo');
     expect(visitTarget(null)).toBe('con nuestro asesor');
-    expect(interestLabel(p)).toBe('el terreno COD-123 en Gualaceo');
+    expect(interestLabel(p)).toBe('el terreno en Gualaceo');
     expect(interestLabel(null)).toBe('encontrar tu propiedad');
     expect(renderReminder('Juan', visitTarget(p), 'mañana jueves 12 de noviembre a las 10:00')).toBe(
-      'Hola Juan, te recordamos tu visita al terreno COD-123 en Gualaceo mañana jueves 12 de noviembre a las 10:00. Si necesitas cambiar el horario, avísanos por aquí.',
+      'Hola Juan, te recordamos tu visita al terreno en Gualaceo mañana jueves 12 de noviembre a las 10:00. Si necesitas cambiar el horario, avísanos por aquí.',
     );
+    expect(visitTarget(p)).not.toContain('COD-123');
   });
 
   it('saludo con el primer nombre disponible', () => {

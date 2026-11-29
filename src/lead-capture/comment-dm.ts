@@ -4,10 +4,12 @@ import { PropertyType } from '@prisma/client';
  * Plantillas de respuesta a comentarios (FB/IG). El DM es SOLO TEXTO: sin fotos, sin ubicación
  * (ni Maps ni coordenadas) y sin enlaces, salvo el wa.me de la empresa ({link_whatsapp}).
  */
+// Sin {codigo}: el código de la propiedad es interno y nunca se le muestra al cliente. Una plantilla vieja que
+// aún lo tenga lo deja vacío al armar el DM.
 export const DM_VARIABLES = [
   'nombre',
-  'codigo',
   'tipo',
+  'sector',
   'canton',
   'area',
   'precio',
@@ -67,7 +69,9 @@ const m2 = (n: number) => `${Math.round(n).toLocaleString('es-EC')} m²`;
 export const whatsappLink = (companyNumber: string | null | undefined, code: string | null, ref: string): string | null => {
   const digits = String(companyNumber ?? '').replace(/\D/g, '');
   if (!digits) return null;
-  const text = code ? `Hola, me interesa ${code} (ref ${ref})` : `Hola, vi su publicación (ref ${ref})`;
+  // El ref (FB-/IG-) es lo que une el chat de WhatsApp con el comentario; el código de la propiedad no se
+  // muestra (el lead ya tiene su propiedad por el ref).
+  const text = code ? `Hola, me interesa la propiedad de su publicación (ref ${ref})` : `Hola, vi su publicación (ref ${ref})`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 };
 
@@ -87,8 +91,8 @@ export function renderDm(
   const services = p.basicServices.filter(Boolean);
   const vars: Record<string, string> = {
     nombre: firstName(input.authorName),
-    codigo: p.code,
     tipo: TYPE_LABEL[p.propertyType],
+    sector: p.referenceSector ?? '',
     canton: p.cityName ?? p.referenceSector ?? '',
     area,
     precio: p.price ? usd(p.price) : '',
@@ -117,9 +121,11 @@ export function renderAmbiguousDm(
   link: string | null,
 ): string {
   const name = firstName(authorName);
-  const list = options
-    .slice(0, 4)
-    .map((p) => `${p.code} (${TYPE_LABEL[p.propertyType]}${p.cityName ? `, ${p.cityName}` : ''})`);
+  // Se describe cada opción por tipo y lugar: el código de la propiedad es interno y no se le muestra al cliente.
+  const list = options.slice(0, 4).map((p) => {
+    const place = [p.referenceSector, p.cityName].filter(Boolean).join(', ');
+    return `${TYPE_LABEL[p.propertyType].toLowerCase()}${place ? ` en ${place}` : ''}`;
+  });
   return [
     `¡Hola${name ? `, ${name}` : ''}! Gracias por tu interés. Tenemos estas opciones: ${joinList(list)}.`,
     `¿Cuál te interesa? Escríbenos por aquí${link ? ` o a nuestro WhatsApp: ${link}` : '.'}`,

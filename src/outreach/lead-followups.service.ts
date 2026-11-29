@@ -32,7 +32,7 @@ const LEAD_INCLUDE = {
   identity: { select: { kind: true, externalId: true, displayName: true } },
   client: { select: { firstName: true, phone: true, alertsPreference: true, contactPreferences: true } },
   property: {
-    select: { code: true, propertyType: true, isPublic: true, status: true, deletedAt: true, city: { select: { name: true } } },
+    select: { code: true, propertyType: true, referenceSector: true, isPublic: true, status: true, deletedAt: true, city: { select: { name: true } } },
   },
 } satisfies Prisma.LeadInclude;
 type LeadRow = Prisma.LeadGetPayload<{ include: typeof LEAD_INCLUDE }>;

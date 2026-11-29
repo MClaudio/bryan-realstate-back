@@ -74,7 +74,7 @@ describe('LeadFollowupsService (BRE-43)', () => {
       expect.objectContaining({
         to: '593991234567',
         templateName: 'seguimiento_interes',
-        bodyParams: ['Ana', 'el terreno COD-123 en Paute'],
+        bodyParams: ['Ana', 'el terreno en Paute'],
         buttonPayloads: ['seguimiento:lead-1:info', 'seguimiento:lead-1:no', 'seguimiento:lead-1:baja'],
       }),
       30_000,

@@ -105,6 +105,53 @@ const flattenFacts = (facts: unknown[]): string => {
   }
 };
 
+/**
+ * Códigos internos: el código de la propiedad y los de referencia del lead (FB-/IG-/TK-) nunca se le dicen al
+ * cliente. Se quitan del texto: "(código 01)", "con el código 01", "COD-123", "TK-AB12C" y los códigos con letras
+ * que devolvieron las herramientas ("GUA-12"). Un código solo numérico ("01") se quita solo si va rotulado
+ * ("código 01"), para no tocar cifras ni fechas.
+ */
+// "referencia" queda fuera a propósito: el agente la usa en frases normales ("como referencia, 2 locales").
+const CODE_WORD = String.raw`(?:c[oó]digo|cod|ref)`;
+const CODE_TOKEN = String.raw`[A-Za-z0-9][A-Za-z0-9-]*\d[A-Za-z0-9-]*|\d[A-Za-z0-9-]*`;
+const CODE_PATTERNS = [
+  new RegExp(String.raw`\s*\([^()]*\b${CODE_WORD}\b[^()]*\)`, 'gi'),
+  new RegExp(
+    String.raw`,?\s*\b(?:con\s+)?(?:el\s+)?${CODE_WORD}(?:\s+de\s+(?:la\s+)?propiedad)?\.?\s*(?:es\s+)?[:#]?\s*(?:${CODE_TOKEN})\b`,
+    'gi',
+  ),
+  /\bCOD-?\d[\w-]*/gi,
+  /\b(?:FB|IG|TK)-[A-Z0-9]{4,}\b/g,
+];
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const factCodes = (factsText: string): string[] => {
+  const out = new Set<string>();
+  for (const m of factsText.matchAll(/\\?"(?:codigo|code|refCode)\\?"\s*:\s*\\?"([^"\\]{2,40})/g)) {
+    const code = m[1].trim();
+    if (/[A-Za-z]/.test(code) && /\d/.test(code) && code.length >= 3) out.add(code);
+  }
+  return [...out];
+};
+
+export const stripInternalCodes = (text: string, factsText = ''): { text: string; removed: boolean } => {
+  let out = text;
+  for (const re of CODE_PATTERNS) out = out.replace(re, '');
+  for (const code of factCodes(factsText)) {
+    out = out.replace(new RegExp(String.raw`(?<![\w-])${escapeRe(code)}(?![\w-])`, 'gi'), '');
+  }
+  if (out === text) return { text, removed: false };
+  const tidy = out
+    .replace(/\(\s*\)/g, '')
+    .replace(/[ \t]+([,.;:!?])/g, '$1')
+    .replace(/([¿¡])\s+/g, '$1')
+    .replace(/,\s*([.;:!?])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/^[ \t]*[,;:][ \t]*/gm, '')
+    .replace(/^[ \t]+|[ \t]+$/gm, '');
+  return { text: tidy, removed: true };
+};
+
 const hostAllowed = (url: string, allowedHosts: string[]): boolean => {
   try {
     const host = new globalThis.URL(url).hostname.toLowerCase();
@@ -142,9 +189,13 @@ export const splitMessages = (text: string): string[] => {
 export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
   const violations: string[] = [];
   let status: ValidateReplyResult['status'] = 'OK';
-  const reply = String(input.reply ?? '').trim();
+  const factsText = flattenFacts(input.facts);
+  // 0) Códigos internos fuera antes de revisar nada más (lo que se valida es lo que se va a enviar).
+  const stripped = stripInternalCodes(String(input.reply ?? '').trim(), factsText);
+  const reply = stripped.text.trim();
+  if (stripped.removed) violations.push('codigo_interno_quitado');
 
-  if (!reply) return { status: 'BLOCKED', messages: [], violations: ['respuesta_vacia'] };
+  if (!reply) return { status: 'BLOCKED', messages: [], violations: [...violations, 'respuesta_vacia'] };
 
   if (input.intent && !(ALLOWED_INTENTS as readonly string[]).includes(input.intent)) {
     violations.push(`intent_no_permitido:${input.intent}`);
@@ -152,7 +203,6 @@ export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
   }
 
   // 1) Cifras: toda cifra mayor a 10 debe estar en lo que devolvieron las herramientas.
-  const factsText = flattenFacts(input.facts);
   const known = numbersIn(factsText);
   const replyWithoutUrls = reply.replace(URL, ' ');
   for (const n of numbersIn(replyWithoutUrls)) {
@@ -196,6 +246,7 @@ export function validateReply(input: ValidateReplyInput): ValidateReplyResult {
   }
 
   if (status === 'BLOCKED') return { status, messages: [], violations };
+  if (stripped.removed) status = 'CORRECTED';
 
   // 6) Correcciones automáticas: emojis de más y mensajes largos.
   const maxEmojis = input.maxEmojisPerMessage ?? 1;

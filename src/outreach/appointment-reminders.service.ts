@@ -21,7 +21,7 @@ import {
 } from './outreach-rules';
 
 const APPT_INCLUDE = {
-  property: { select: { code: true, propertyType: true, city: { select: { name: true } } } },
+  property: { select: { code: true, propertyType: true, referenceSector: true, city: { select: { name: true } } } },
   client: { select: { firstName: true, phone: true, contactPreferences: true } },
   lead: {
     select: {

@@ -75,17 +75,24 @@ const THE_ARTICLE: Record<PropertyType, string> = {
   Lote: 'el lote',
 };
 
-type PropertyLabelInput = { code: string; propertyType: PropertyType; city?: { name: string } | null } | null | undefined;
+type PropertyLabelInput =
+  | { propertyType: PropertyType; referenceSector?: string | null; city?: { name: string } | null }
+  | null
+  | undefined;
 
-const where = (p: NonNullable<PropertyLabelInput>) => (p.city?.name ? ` en ${p.city.name}` : '');
+/** " en Vicente Peña Reyes, Gualaceo". El código de la propiedad es interno: nunca va en un mensaje al cliente. */
+const where = (p: NonNullable<PropertyLabelInput>) => {
+  const place = [p.referenceSector?.trim(), p.city?.name].filter(Boolean).join(', ');
+  return place ? ` en ${place}` : '';
+};
 
-/** "al terreno COD-123 en Gualaceo" (variable {{2}} del recordatorio). */
+/** "al terreno en Vicente Peña Reyes, Gualaceo" (variable {{2}} del recordatorio). */
 export const visitTarget = (p: PropertyLabelInput): string =>
-  p ? `${TO_ARTICLE[p.propertyType]} ${p.code}${where(p)}` : 'con nuestro asesor';
+  p ? `${TO_ARTICLE[p.propertyType]}${where(p)}` : 'con nuestro asesor';
 
-/** "el terreno COD-123 en Gualaceo" (variable {{2}} del seguimiento). */
+/** "el terreno en Vicente Peña Reyes, Gualaceo" (variable {{2}} del seguimiento). */
 export const interestLabel = (p: PropertyLabelInput): string =>
-  p ? `${THE_ARTICLE[p.propertyType]} ${p.code}${where(p)}` : 'encontrar tu propiedad';
+  p ? `${THE_ARTICLE[p.propertyType]}${where(p)}` : 'encontrar tu propiedad';
 
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
