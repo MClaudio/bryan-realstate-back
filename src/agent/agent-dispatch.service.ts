@@ -28,8 +28,15 @@ import { allowedHosts } from './allowed-hosts';
 import { whenLabel } from '../outreach/outreach-rules';
 
 const QUEUE = 'agent-dispatch';
-/** Espera para agrupar ráfagas ("hola" / "info" / "del terreno" → una sola respuesta). */
-export const DEBOUNCE_MS = 8000;
+/**
+ * Espera para agrupar ráfagas ("hola" / "info" / "del terreno" → una sola respuesta). Se reinicia con cada
+ * mensaje del cliente: responde cuando pasan estos milisegundos sin que escriba. AGENT_DEBOUNCE_MS lo ajusta
+ * (entre 3 y 60 s); por defecto 15 s, para quien escribe el nombre y el número en dos mensajes.
+ */
+export const DEBOUNCE_MS = (() => {
+  const v = Number(process.env.AGENT_DEBOUNCE_MS);
+  return Number.isFinite(v) && v >= 3000 && v <= 60000 ? v : 15000;
+})();
 const LOCK_TTL_SECONDS = 120;
 const HISTORY_SIZE = 20;
 
@@ -172,7 +179,10 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         chatwootConversationId: conversation.chatwootConversationId,
         evolutionInstance: isEvolution ? line?.evolutionInstance ?? null : null,
         // Por Messenger/Instagram: el WhatsApp que dio el cliente (guardar_datos_cliente → phone).
-        phone: lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : lead.client?.phone || null,
+        phone:
+          lead.identity.kind === IdentityKind.PHONE
+            ? lead.identity.externalId
+            : lead.client?.phone || lead.phone || null,
         isMessengerOrInstagram:
           conversation.channel === LeadChannel.MESSENGER || conversation.channel === LeadChannel.INSTAGRAM,
       },

@@ -27,6 +27,7 @@ const APPT_INCLUDE = {
     select: {
       id: true,
       firstName: true,
+      phone: true,
       contactPreferences: true,
       identity: { select: { kind: true, externalId: true, displayName: true } },
     },
@@ -112,7 +113,8 @@ export class AppointmentRemindersService {
   private phoneOf(appt: ApptRow): string | null {
     return (
       toE164(appt.client?.phone) ??
-      (appt.lead?.identity.kind === IdentityKind.PHONE ? toE164(appt.lead.identity.externalId) : null)
+      (appt.lead?.identity.kind === IdentityKind.PHONE ? toE164(appt.lead.identity.externalId) : null) ??
+      toE164(appt.lead?.phone)
     );
   }
 

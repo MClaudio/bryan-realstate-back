@@ -237,8 +237,14 @@ export class AgentToolsService {
    * Teléfono de WhatsApp del lead: el del chat si escribe por WhatsApp; si escribe por Messenger/Instagram,
    * el que dio y quedó en su cliente (guardar_datos_cliente → phone).
    */
-  private leadPhone(lead: { identity: { kind: IdentityKind; externalId: string }; client: { phone: string } | null }) {
-    return lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : lead.client?.phone || null;
+  private leadPhone(lead: {
+    identity: { kind: IdentityKind; externalId: string };
+    client: { phone: string } | null;
+    phone?: string | null;
+  }) {
+    return lead.identity.kind === IdentityKind.PHONE
+      ? lead.identity.externalId
+      : lead.client?.phone || lead.phone || null;
   }
 
   async saveLeadData(claims: ConversationClaims, input: SaveLeadDataInput) {
@@ -276,6 +282,9 @@ export class AgentToolsService {
 
     const leadData: Prisma.LeadUpdateInput = {
       ...(input.firstName ? { firstName } : {}),
+      // El WhatsApp se guarda en el lead aunque todavía no haya nombre (el agente puede guardar nombre y
+      // número en dos llamadas, incluso a la vez): así no se pierde y la agenda lo encuentra.
+      ...(givenPhone && givenPhone !== lead.phone ? { phone: givenPhone } : {}),
       ...(input.lastName ? { lastName } : {}),
       ...(email ? { email } : {}),
       ...(profileChanged ? { profile: profile as Prisma.InputJsonValue, profileHash: newHash } : {}),
@@ -363,7 +372,7 @@ export class AgentToolsService {
     }
     if (profileChanged && clientId) await this.recommendations.enqueueClient(clientId);
 
-    const savedPhone = clientId ? phone : knownPhone;
+    const savedPhone = phone;
     return {
       ok: true,
       guardado: {
@@ -374,9 +383,6 @@ export class AgentToolsService {
         perfil: renderProfile(profile),
       },
       faltan: [!firstName ? 'nombre' : null, !savedPhone ? 'telefono_whatsapp' : null].filter(Boolean),
-      ...(newPhone && !firstName
-        ? { nota: 'El número queda guardado cuando tengas su nombre: pídelo y vuelve a usar guardar_datos_cliente con nombre y phone.' }
-        : {}),
     };
   }
 
@@ -493,7 +499,7 @@ export class AgentToolsService {
     const prefs = (lead.client?.contactPreferences ?? lead.contactPreferences) as ContactPreferences | null;
     const warning = preferencesSummary(prefs);
     const who = [lead.firstName ?? lead.client?.firstName, lead.lastName ?? lead.client?.lastName].filter(Boolean).join(' ') || 'Sin nombre';
-    const phone = lead.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : '—';
+    const phone = this.leadPhone(lead) ?? '—';
     const profile = lead.profile ? renderProfile(lead.profile as ClientProfile) : 'Sin intereses captados.';
     const note = [
       warning,

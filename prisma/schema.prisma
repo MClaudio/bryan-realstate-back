@@ -904,6 +904,9 @@ model Lead {
   firstName              String?         @map("first_name")
   lastName               String?         @map("last_name")
   email                  String?
+  /// WhatsApp (E.164) que dio el cliente por Messenger/Instagram. Se guarda aunque todavía no haya nombre;
+  /// en WhatsApp el teléfono es la identidad del chat.
+  phone                  String?
   /// Intereses estructurados captados por el asistente (se vuelcan a Client.interestDescription)
   profile                Json?
   profileHash            String?         @map("profile_hash")

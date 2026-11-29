@@ -182,7 +182,9 @@ export class LeadFollowupsService {
 
     // 5) Contacto permitido.
     const phone =
-      toE164(lead.client?.phone) ?? (lead.identity.kind === IdentityKind.PHONE ? toE164(lead.identity.externalId) : null);
+      toE164(lead.client?.phone) ??
+      (lead.identity.kind === IdentityKind.PHONE ? toE164(lead.identity.externalId) : null) ??
+      toE164(lead.phone);
     if (!phone) return 'sin_telefono';
     if (lead.client?.alertsPreference === AlertsPreference.OPTED_OUT) return 'opted_out';
     if (await this.guard.isBlacklisted(phone)) return 'blacklist';

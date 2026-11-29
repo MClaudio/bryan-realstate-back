@@ -129,3 +129,16 @@ describe('validateReply: no dar por agendada una visita que no se registró', ()
     );
   });
 });
+
+describe('validateReply: cifras dichas en turnos anteriores', () => {
+  it('repetir "200 m²" que el bot ya dio antes (otro turno) no es una cifra inventada', () => {
+    const reply = 'Ese terreno de 200 m² en Gualaceo encaja muy bien para construir. ¿Te cuento más?';
+    expect(validateReply({ reply, facts: [], allowedHosts: HOSTS }).violations).toContain('cifra_sin_fuente:200');
+    const withHistory = validateReply({
+      reply,
+      facts: [{ dicho_antes: ['Un terreno en Vicente Peña Reyes con 200 m² de terreno. El precio es de $150.000.'] }],
+      allowedHosts: HOSTS,
+    });
+    expect(withHistory.status).toBe('OK');
+  });
+});

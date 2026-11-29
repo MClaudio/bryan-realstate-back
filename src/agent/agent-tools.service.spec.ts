@@ -24,6 +24,7 @@ const makeWorld = (
       firstName: null as string | null,
       lastName: null as string | null,
       email: null as string | null,
+      phone: null as string | null,
       profile: null as unknown,
       profileHash: null as string | null,
       contactPreferences: null as unknown,
@@ -49,6 +50,8 @@ const makeWorld = (
       findUnique: jest.fn(async () => state.lead),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         state.leadUpdates.push(data);
+        if (typeof data.firstName === 'string') state.lead.firstName = data.firstName;
+        if (typeof data.phone === 'string') state.lead.phone = data.phone;
         if (data.profileHash) {
           state.lead.profile = data.profile;
           state.lead.profileHash = data.profileHash as string;
@@ -170,6 +173,36 @@ describe('AgentToolsService: WhatsApp dado por Messenger/Instagram', () => {
     state.lead.firstName = 'Martín';
     expect(await service.bookingCheck(claims)).toMatchObject({ listo: false, faltan: ['telefono_whatsapp'] });
     state.lead.client = { id: 'c1', firstName: 'Martín', lastName: '', email: null, phone: '+593978781341' };
+    expect(await service.bookingCheck(claims)).toMatchObject({ listo: true, cliente: { telefono: '+593978781341' } });
+  });
+});
+
+describe('AgentToolsService: nombre y WhatsApp en dos mensajes (Messenger/Instagram)', () => {
+  const messenger = { kind: IdentityKind.MESSENGER_PSID, externalId: '35971728779137764' };
+
+  it('el número llega antes que el nombre: se guarda en el lead y no se pierde', async () => {
+    const { service, state, prisma } = makeWorld({ identity: messenger });
+    const res = await service.saveLeadData(claims, { evidenceMessageId: 'm2', phone: '0978781341' });
+    expect(state.lead.phone).toBe('+593978781341');
+    expect(prisma.client.create).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ ok: true, faltan: ['nombre'], guardado: { telefono_whatsapp: '+593978781341' } });
+  });
+
+  it('después llega el nombre: se crea el cliente con el número que ya estaba guardado', async () => {
+    const { service, state } = makeWorld({ identity: messenger });
+    await service.saveLeadData(claims, { evidenceMessageId: 'm2', phone: '0978781341' });
+    const res = await service.saveLeadData(claims, { evidenceMessageId: 'm1', firstName: 'Claudio' });
+    expect(state.createdClient).toMatchObject({ firstName: 'Claudio', phone: '+593978781341' });
+    expect(res).toMatchObject({ ok: true, faltan: [] });
+  });
+
+  it('las dos llamadas a la vez (como hizo el agente): bookingCheck queda listo con nombre y número', async () => {
+    const { service, state } = makeWorld({ identity: messenger });
+    await Promise.all([
+      service.saveLeadData(claims, { evidenceMessageId: 'm1', firstName: 'Claudio' }),
+      service.saveLeadData(claims, { evidenceMessageId: 'm2', phone: '0978781341' }),
+    ]);
+    expect(state.lead).toMatchObject({ firstName: 'Claudio', phone: '+593978781341' });
     expect(await service.bookingCheck(claims)).toMatchObject({ listo: true, cliente: { telefono: '+593978781341' } });
   });
 });

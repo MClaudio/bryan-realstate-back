@@ -293,7 +293,9 @@ export class LeadsService {
       [
         r.refCode,
         this.displayName(r),
-        r.identity.kind === IdentityKind.PHONE ? r.identity.externalId : r.identity.username ?? r.identity.externalId,
+        r.identity.kind === IdentityKind.PHONE
+          ? r.identity.externalId
+          : r.client?.phone || r.phone || (r.identity.username ?? r.identity.externalId),
         r.source,
         r.stage,
         r.property?.code ?? '',

@@ -60,7 +60,8 @@ export class AppointmentGoogleSyncService {
       const client = appt.client ?? lead?.client ?? null;
       const name =
         [lead?.firstName ?? client?.firstName, lead?.lastName ?? client?.lastName].filter(Boolean).join(' ') || null;
-      const phone = (lead?.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : null) ?? client?.phone ?? null;
+      const phone =
+        (lead?.identity.kind === IdentityKind.PHONE ? lead.identity.externalId : null) ?? client?.phone ?? lead?.phone ?? null;
       const email = lead?.email ?? client?.email ?? null;
       const p = appt.property;
       const code = p?.code ?? 'por confirmar';

@@ -125,22 +125,34 @@ export class AgentToolsController {
   @HttpCode(200)
   async validate(@Req() req: Req, @Body() dto: ValidateReplyDto) {
     const { lid, cid } = req.conversation;
-    const [settings, lead, lastBot] = await Promise.all([
+    const [settings, lead, botHistory] = await Promise.all([
       this.prisma.leadCaptureSettings.findFirst(),
-      this.prisma.lead.findUnique({ where: { id: lid }, select: { firstName: true, lastName: true, email: true, refCode: true } }),
-      this.prisma.message.findFirst({
+      this.prisma.lead.findUnique({ where: { id: lid } }),
+      // Lo que el bot ya dijo en esta conversación (cada mensaje pasó este validador al enviarse).
+      this.prisma.message.findMany({
         where: { conversationId: cid, senderType: MessageSender.BOT },
         orderBy: { sentAt: 'desc' },
+        take: 30,
         select: { content: true },
       }),
     ]);
+    const leadFacts = lead
+      ? { firstName: lead.firstName, lastName: lead.lastName, email: lead.email, refCode: lead.refCode }
+      : null;
     const result = validateReply({
       reply: dto.reply,
       intent: dto.intent,
-      facts: [...(dto.facts ?? []), lead, { empresa: settings?.companyWaNumber ?? null }],
+      // Fuentes válidas de cifras: herramientas de este turno, datos del lead, número de la empresa y lo que el
+      // bot ya dijo antes (si en el turno anterior buscar_propiedades dio "200 m²", repetirlo no es inventarlo).
+      facts: [
+        ...(dto.facts ?? []),
+        leadFacts,
+        { empresa: settings?.companyWaNumber ?? null },
+        { dicho_antes: botHistory.map((m) => m.content ?? '').filter(Boolean) },
+      ],
       maxEmojisPerMessage: settings?.maxEmojisPerMessage ?? 1,
       allowedHosts: allowedHosts(),
-      previousBotMessage: lastBot?.content ?? null,
+      previousBotMessage: botHistory[0]?.content ?? null,
     });
 
     const streakKey = `bre:agent-blocks:${cid}`;
@@ -148,6 +160,18 @@ export class AgentToolsController {
     if (result.status === 'BLOCKED') {
       blockedStreak = await this.redis.incr(streakKey).catch(() => 1);
       await this.redis.expire(streakKey, 3600).catch(() => undefined);
+      // El mensaje de respaldo promete que un asesor escribe: en el primer bloqueo se le avisa (el segundo
+      // seguido ya lo resuelve n8n con el traspaso, que también notifica).
+      if (blockedStreak < 2 && lead) {
+        await this.core
+          .notifyOwnerOrAdmins(
+            lead.assignedUserId,
+            'El asistente no pudo responder',
+            `${lead.firstName ?? lead.refCode}: se envió el mensaje de respaldo ("un asesor te escribe"). Motivo: ${result.violations.join(', ')}.`,
+            lead,
+          )
+          .catch(() => undefined);
+      }
     } else {
       await this.redis.del(streakKey).catch(() => undefined);
     }
