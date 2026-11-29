@@ -219,7 +219,7 @@ export class CommentProcessor implements OnModuleInit {
       }
       if (created) {
         await this.core.notifyOwnerOrAdmins(lead.assignedUserId, 'Nuevo lead por comentario – TikTok',
-          `${data.authorName ? '@' + data.authorName : 'Alguien'} comentó "${data.text.slice(0, 80)}"${property ? ` en ${property.code}` : ''}. Escribirá por WhatsApp con ${lead.refCode}.`, lead);
+          `${data.authorName ? '@' + data.authorName : 'Alguien'} comentó "${data.text.slice(0, 80)}"${property ? ` en ${property.code}` : ''}. Escribirá por WhatsApp con ${lead.refCode}.`, lead, { push: true });
       }
       return;
     }
@@ -259,6 +259,7 @@ export class CommentProcessor implements OnModuleInit {
         `Nuevo lead por comentario – ${platform === SocialPlatform.INSTAGRAM ? 'Instagram' : 'Facebook'}`,
         `${data.authorName ?? 'Alguien'} comentó "${data.text.slice(0, 80)}"${property ? ` en ${property.code}` : ''}.`,
         lead,
+        { push: true },
       );
     }
   }

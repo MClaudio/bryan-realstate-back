@@ -7,15 +7,15 @@ import { AgentDispatchService } from './agent-dispatch.service';
 import { AgentToolsController } from './agent-tools.controller';
 import { AgentToolsService } from './agent-tools.service';
 import { AgentCalendarService } from './agent-calendar.service';
-import { AppointmentGoogleSyncService } from './appointment-google-sync.service';
 import { GoogleCalendarModule } from '../google-calendar/google-calendar.module';
+import { OutreachModule } from '../outreach/outreach.module';
 import { ConversationTokenGuard } from './conversation-token.guard';
 import { AgentSettingsController } from './agent-settings.controller';
 
 /** Agente de ventas IA: despacho a n8n, herramientas internas, validador y configuración. */
 @Module({
-  imports: [InternalModule, LeadCaptureModule, FilesModule, RecommendationsModule, GoogleCalendarModule],
+  imports: [InternalModule, LeadCaptureModule, FilesModule, RecommendationsModule, GoogleCalendarModule, OutreachModule],
   controllers: [AgentToolsController, AgentSettingsController],
-  providers: [AgentToolsService, AgentCalendarService, AppointmentGoogleSyncService, AgentDispatchService, ConversationTokenGuard],
+  providers: [AgentToolsService, AgentCalendarService, AgentDispatchService, ConversationTokenGuard],
 })
 export class AgentModule {}

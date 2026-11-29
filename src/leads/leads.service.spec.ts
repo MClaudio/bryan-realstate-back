@@ -45,7 +45,7 @@ const makeService = (lead = { ...baseLead }, existingClient: { id: string } | nu
   };
   const clients = { create: jest.fn(async () => ({ id: 'client-new' })) };
   const notifications = { createForUser: jest.fn(async () => ({})) };
-  const core = { addEvent: jest.fn(async () => ({})) };
+  const core = { addEvent: jest.fn(async () => ({})), notifyStageChange: jest.fn(async () => undefined) };
   return { service: new LeadsService(prisma as never, clients as never, notifications as never, core as never), prisma, clients, notifications, core };
 };
 
@@ -61,6 +61,12 @@ describe('LeadsService.update', () => {
     const { service, prisma } = makeService();
     await service.update('lead-1', { stage: LeadStage.PERDIDO, lostReason: 'Compró en otro lado' }, 'admin-1');
     expect(prisma.lead.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stage: LeadStage.PERDIDO, lostReason: 'Compró en otro lado' }) }));
+  });
+
+  it('el cambio de etapa avisa al asesor del lead, sin contar a quien hizo el cambio', async () => {
+    const { service, core } = makeService();
+    await service.update('lead-1', { stage: LeadStage.PERDIDO, lostReason: 'Compró en otro lado' }, 'admin-1');
+    expect(core.notifyStageChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'lead-1' }), expect.any(String), LeadStage.PERDIDO, 'admin-1', 'Compró en otro lado');
   });
 
   it('reactivar el bot lo reactiva también en sus conversaciones', async () => {

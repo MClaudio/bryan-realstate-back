@@ -49,14 +49,14 @@ export class AgentToolsController {
 
   @Post('properties/search')
   @HttpCode(200)
-  search(@Body() dto: SearchPropertiesDto) {
-    return this.tools.searchProperties(dto);
+  search(@Req() req: Req, @Body() dto: SearchPropertiesDto) {
+    return this.tools.searchProperties(dto, req.conversation);
   }
 
   @Post('properties/detail')
   @HttpCode(200)
-  detail(@Body() dto: PropertyDetailDto) {
-    return this.tools.propertyDetail(dto.codigo);
+  detail(@Req() req: Req, @Body() dto: PropertyDetailDto) {
+    return this.tools.propertyDetail(dto.codigo, req.conversation);
   }
 
   @Post('company/info')

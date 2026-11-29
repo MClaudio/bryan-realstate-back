@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   AlertsPreference,
   AppointmentStatus,
@@ -29,6 +29,7 @@ import {
   upsertAssistantBlock,
 } from './client-profile';
 import { TYPE_LABEL } from './property-labels';
+import { AppointmentAdvisorNoticesService } from '../outreach/appointment-advisor-notices.service';
 import { toE164 } from '../lead-capture/utils/phone';
 
 
@@ -101,16 +102,35 @@ export class AgentToolsService {
     private readonly files: FilesService,
     private readonly recommendations: RecommendationsQueueService,
     private readonly core: CaptureCoreService,
+    /** Opcional: en pruebas unitarias no se inyecta. */
+    @Optional() private readonly advisorNotices?: AppointmentAdvisorNoticesService,
   ) {}
 
   // ── Propiedades (solo lectura, solo ofertables, solo campos públicos) ──────────────────────
 
-  async searchProperties(input: {
-    tipo?: string;
-    canton?: string;
-    precioMax?: number;
-    precioMin?: number;
-  }) {
+  /**
+   * La propiedad que el asistente le presentó al cliente pasa a ser su propiedad de interés (solo si el lead
+   * todavía no tiene una). El historial que recibe el agente en cada turno es solo texto, sin los resultados de
+   * las herramientas: sin esto, al agendar en un turno posterior ya no sabe el código y la cita queda
+   * "por confirmar".
+   */
+  private async rememberInterest(claims: ConversationClaims, property: { id: string; code: string }, por: string) {
+    const { count } = await this.prisma.lead.updateMany({
+      where: { id: claims.lid, propertyId: null },
+      data: { propertyId: property.id },
+    });
+    if (count) await this.core.addEvent(claims.lid, 'propiedad_interes', { codigo: property.code, por }, 'bot');
+  }
+
+  async searchProperties(
+    input: {
+      tipo?: string;
+      canton?: string;
+      precioMax?: number;
+      precioMin?: number;
+    },
+    claims?: ConversationClaims,
+  ) {
     const type = parseType(input.tipo);
     const where: Prisma.PropertyWhereInput = {
       ...OFFERABLE_PROPERTY,
@@ -133,6 +153,8 @@ export class AgentToolsService {
       orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
       take: 5,
     });
+    // Una sola opción: es la que el asistente le va a presentar. Con varias no se adivina.
+    if (claims && rows.length === 1) await this.rememberInterest(claims, rows[0], 'busqueda');
     return {
       total: rows.length,
       propiedades: rows.map(toPublic),
@@ -142,7 +164,7 @@ export class AgentToolsService {
     };
   }
 
-  async propertyDetail(code: string) {
+  async propertyDetail(code: string, claims?: ConversationClaims) {
     const property = await this.prisma.property.findFirst({
       where: { ...OFFERABLE_PROPERTY, code: { equals: code.trim(), mode: 'insensitive' } },
       select: {
@@ -158,6 +180,7 @@ export class AgentToolsService {
     if (!property) {
       return { encontrada: false, nota: `No hay una propiedad disponible con el código ${code}.` };
     }
+    if (claims) await this.rememberInterest(claims, property, 'detalle');
     const fotos: string[] = [];
     for (const pf of property.files) {
       try {
@@ -353,6 +376,9 @@ export class AgentToolsService {
     }
 
     await this.prisma.lead.update({ where: { id: lead.id }, data: leadData });
+    if (leadData.stage && leadData.stage !== lead.stage) {
+      await this.core.notifyStageChange(lead, lead.stage, leadData.stage as LeadStage, null, 'lo detectó el asistente');
+    }
     if (changed.length || preferences || input.firstName || email || newPhone) {
       await this.core.addEvent(
         lead.id,
@@ -438,6 +464,8 @@ export class AgentToolsService {
       endsAt,
       status: AppointmentStatus.AGENDADA,
       createdBy: 'bot',
+      // Atiende el asesor del lead (si tiene); si no, queda sin asignar para que el equipo la asigne.
+      assignedUserId: lead.assignedUserId,
     };
     const googleEventId = input.googleEventId || null;
     // Si el mismo evento cambia de hora, los recordatorios se vuelven a programar.
@@ -474,6 +502,7 @@ export class AgentToolsService {
         ...(property && !lead.propertyId ? { propertyId: property.id } : {}),
       },
     });
+    await this.core.notifyStageChange(lead, lead.stage, LeadStage.CITA_AGENDADA, null, 'cita agendada por el asistente');
     await this.core.addEvent(lead.id, 'cita', { appointmentId: appointment.id, startsAt, propertyCode: property?.code }, 'bot');
     const who = [lead.firstName, lead.lastName].filter(Boolean).join(' ') || lead.identity.externalId;
     const when = startsAt.toLocaleString('es-EC', { timeZone: 'America/Guayaquil', weekday: 'long', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -483,6 +512,10 @@ export class AgentToolsService {
       `${who} – ${property?.code ?? lead.property?.code ?? 'propiedad por confirmar'} – ${when}`,
       lead,
     );
+    // Aviso al agente asignado (WhatsApp por la línea ADMIN + notificación). Nunca corta el agendamiento.
+    if (appointment.assignedUserId && !appointment.assignedNoticeAt) {
+      await this.advisorNotices?.noticeAssigned(appointment.id).catch(() => undefined);
+    }
     return { ok: true, appointmentId: appointment.id };
   }
 

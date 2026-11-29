@@ -34,7 +34,7 @@ const makeWorld = (opts: { appt?: Record<string, unknown> | null; followLead?: R
     client: { update: jest.fn(async () => ({})) },
     recommendationFeedback: { findFirst: jest.fn(async () => null), create: jest.fn(async () => ({})) },
   };
-  const core = { addEvent: jest.fn(async () => ({})), notifyOwnerOrAdmins: jest.fn(async () => undefined) };
+  const core = { addEvent: jest.fn(async () => ({})), notifyOwnerOrAdmins: jest.fn(async () => undefined), notifyStageChange: jest.fn(async () => undefined) };
   const service = new OutreachRepliesService(prisma as never, core as never);
   const reply = (content: string) => service.onIncoming({ phone: '+593991234567', content, lead, messageId: 'cw:9' });
   return { prisma, core, reply };

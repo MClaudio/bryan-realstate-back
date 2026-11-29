@@ -220,6 +220,7 @@ export class EvolutionProcessor implements OnModuleInit {
         `Nuevo lead – ${line.displayName}`,
         `${who} escribió por ${line.displayName}: "${(content ?? '').slice(0, 120)}"`,
         updatedLead,
+        { push: true },
       );
     }
 

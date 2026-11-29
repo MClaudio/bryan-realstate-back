@@ -257,12 +257,16 @@ export class CaptureCoreService {
     }
   }
 
-  /** Avisa al dueño de la línea; si no tiene, a los ADMIN activos. */
+  /**
+   * Avisa al dueño de la línea; si no tiene, a los ADMIN activos.
+   * opts.push: también como notificación del navegador, solo si va a un asesor concreto (lead asignado).
+   */
   async notifyOwnerOrAdmins(
     ownerUserId: string | null | undefined,
     title: string,
     message: string,
     lead: Lead,
+    opts: { push?: boolean } = {},
   ): Promise<void> {
     const recipients = ownerUserId
       ? [ownerUserId]
@@ -282,6 +286,7 @@ export class CaptureCoreService {
           actionType: NotificationActionType.NAVIGATE,
           entityType: 'lead',
           entityId: lead.id,
+          push: !!opts.push && !!ownerUserId,
         });
       } catch (error) {
         this.logger.warn(
@@ -290,4 +295,52 @@ export class CaptureCoreService {
       }
     }
   }
+
+  /**
+   * Cambio de etapa de un lead: avisa (también por el navegador) al asesor del lead o, si no tiene, a los ADMIN
+   * activos. Nunca a quien hizo el cambio (actorUserId; null = el asistente, el cliente o el sistema).
+   */
+  async notifyStageChange(
+    lead: { id: string; refCode: string; firstName: string | null; lastName?: string | null; assignedUserId: string | null },
+    from: LeadStage,
+    to: LeadStage,
+    actorUserId: string | null,
+    reason?: string | null,
+  ): Promise<void> {
+    if (from === to) return;
+    const recipients = (
+      lead.assignedUserId
+        ? [lead.assignedUserId]
+        : (await this.prisma.user.findMany({ where: { type: UserType.ADMIN, isActive: true }, select: { id: true } })).map((u) => u.id)
+    ).filter((id) => id !== actorUserId);
+    const who = [lead.firstName, lead.lastName].filter(Boolean).join(' ') || lead.refCode;
+    for (const userId of recipients) {
+      try {
+        await this.notifications.createForUser({
+          userId,
+          title: `Lead ${who}: ${STAGE_LABEL[to]}`,
+          message: `Pasó de ${STAGE_LABEL[from]} a ${STAGE_LABEL[to]}${reason ? ` (${reason})` : ''}.`,
+          path: `/admin/leads/${lead.id}`,
+          actionType: NotificationActionType.NAVIGATE,
+          entityType: 'lead',
+          entityId: lead.id,
+          push: true,
+        });
+      } catch (error) {
+        this.logger.warn(`No se pudo notificar el cambio de etapa a ${userId}: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+  }
 }
+
+/** Nombre de cada etapa (igual que frontend/src/utils/leadLabels.ts). */
+export const STAGE_LABEL: Record<LeadStage, string> = {
+  NUEVO: 'Nuevo',
+  CONTACTADO: 'Contactado',
+  INTERESADO: 'Interesado',
+  CITA_AGENDADA: 'Cita agendada',
+  VISITA_REALIZADA: 'Visita realizada',
+  NEGOCIACION: 'Negociación',
+  GANADO: 'Ganado',
+  PERDIDO: 'Perdido',
+};

@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AppointmentStatus, IdentityKind } from '@prisma/client';
-import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
+import { GoogleCalendarService } from './google-calendar.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { TYPE_LABEL } from './property-labels';
+import { TYPE_LABEL } from '../agent/property-labels';
 
 /** Texto útil de un error de Google (código HTTP + mensaje de la API), sin tokens. */
 export const googleErrorText = (error: unknown): string => {
@@ -34,7 +34,10 @@ export class AppointmentGoogleSyncService {
     private readonly calendar: GoogleCalendarService,
   ) {}
 
-  /** Crea el evento de Google de una cita y la marca sincronizada. Nunca lanza: devuelve si lo logró. */
+  /**
+   * Lleva la cita a Google: crea el evento si no tiene, o lo actualiza si quedó pendiente con evento
+   * (reprogramación o cambio de agente). Nunca lanza: devuelve si lo logró.
+   */
   async sync(appointmentId: string): Promise<boolean> {
     if (this.inFlight.has(appointmentId)) return false;
     this.inFlight.add(appointmentId);
@@ -45,11 +48,12 @@ export class AppointmentGoogleSyncService {
           lead: { include: { identity: true, client: true } },
           client: true,
           property: { include: { city: true } },
+          assignedUser: { select: { firstName: true, lastName: true } },
         },
       });
       if (!appt) return true;
-      // Ya tiene evento, o se canceló antes de llegar a Google: no hay nada que crear.
-      if (appt.googleEventId || appt.status === AppointmentStatus.CANCELADA) {
+      // Cancelada (su evento lo borra AppointmentsService) o ya sincronizada: no hay nada que hacer.
+      if (appt.status === AppointmentStatus.CANCELADA || (appt.googleEventId && !appt.googleSyncPending)) {
         if (appt.googleSyncPending) {
           await this.prisma.appointment.update({ where: { id: appt.id }, data: { googleSyncPending: false, googleSyncError: null } });
         }
@@ -65,8 +69,10 @@ export class AppointmentGoogleSyncService {
       const email = lead?.email ?? client?.email ?? null;
       const p = appt.property;
       const code = p?.code ?? 'por confirmar';
+      const assignee = appt.assignedUser ? `${appt.assignedUser.firstName} ${appt.assignedUser.lastName}`.trim() : null;
       const description = [
-        'Visita agendada por el asistente.',
+        appt.createdBy === 'bot' ? 'Visita agendada por el asistente.' : 'Visita agendada por el equipo.',
+        `Atiende: ${assignee ?? 'sin asignar'}`,
         `Cliente: ${name ?? '—'}`,
         `Teléfono: ${phone ?? '—'}`,
         `Correo: ${email ?? '—'}`,
@@ -78,14 +84,27 @@ export class AppointmentGoogleSyncService {
         .filter((line): line is string => line !== null)
         .join('\n');
 
+      const input = {
+        summary: `Visita ${code} — ${name || phone || 'Cliente'}`,
+        description,
+        location: p?.locationUrl ?? undefined,
+        start: appt.startsAt,
+        end: appt.endsAt,
+      };
       try {
-        const event = await this.calendar.createEvent({
-          summary: `Visita ${code} — ${name || phone || 'Cliente'}`,
-          description,
-          location: p?.locationUrl ?? undefined,
-          start: appt.startsAt,
-          end: appt.endsAt,
-        });
+        let event: { id: string };
+        if (appt.googleEventId) {
+          try {
+            event = await this.calendar.updateEvent(appt.googleEventId, input);
+          } catch (error) {
+            // El evento ya no existe en Google (lo borraron a mano): se crea de nuevo.
+            const status = (error as { code?: number }).code ?? (error as { response?: { status?: number } }).response?.status;
+            if (status !== 404 && status !== 410) throw error;
+            event = await this.calendar.createEvent(input);
+          }
+        } else {
+          event = await this.calendar.createEvent(input);
+        }
         await this.prisma.appointment.update({
           where: { id: appt.id },
           data: { googleEventId: event.id, googleSyncPending: false, googleSyncError: null },

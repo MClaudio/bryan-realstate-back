@@ -82,6 +82,25 @@ export class GoogleCalendarService {
     return { id: response.data.id, htmlLink: response.data.htmlLink ?? null };
   }
 
+  /** Actualiza un evento existente (reprogramación, cambio de agente). Lanza si Google no responde. */
+  async updateEvent(eventId: string, input: CalendarEventInput): Promise<{ id: string }> {
+    const calendar = await this.getCalendarClient();
+    const response = await this.googleAuth.withRetry(() =>
+      calendar.events.patch({
+        calendarId: AGENDA_CALENDAR_ID,
+        eventId,
+        requestBody: {
+          summary: input.summary,
+          description: input.description,
+          location: input.location,
+          start: { dateTime: input.start.toISOString(), timeZone: AGENDA_TIME_ZONE },
+          end: { dateTime: input.end.toISOString(), timeZone: AGENDA_TIME_ZONE },
+        },
+      }),
+    );
+    return { id: response.data.id ?? eventId };
+  }
+
   /** Borra un evento. Un evento ya inexistente (404/410) se considera borrado. */
   async deleteEvent(eventId: string): Promise<{ deleted: boolean; alreadyGone: boolean }> {
     const calendar = await this.getCalendarClient();

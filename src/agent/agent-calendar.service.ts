@@ -3,7 +3,7 @@ import { AppointmentStatus } from '@prisma/client';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AgentToolsService } from './agent-tools.service';
-import { AppointmentGoogleSyncService, googleErrorText } from './appointment-google-sync.service';
+import { AppointmentGoogleSyncService, googleErrorText } from '../google-calendar/appointment-google-sync.service';
 import type { ConversationClaims } from './conversation-token';
 
 /**
@@ -211,9 +211,10 @@ export class AgentCalendarService {
       };
     }
 
-    const property = await this.tools.propertyDetail(input.codigo || check.propiedad_interes || '');
-    const p = 'codigo' in property ? property : null;
-    const code = p?.codigo || input.codigo || 'por confirmar';
+    // El código que manda el agente puede venir vacío o mal escrito (p. ej. el sector en vez del código):
+    // entonces vale la propiedad de interés del lead. Un código que no existe nunca llega a la cita.
+    const p = await this.resolveProperty([input.codigo, check.propiedad_interes]);
+    const code = p?.codigo || 'por confirmar';
 
     // 1) La cita se registra en la plataforma (fuente de verdad), sin depender de Google.
     const { appointmentId } = await this.tools.registerAppointment(claims, {
@@ -231,6 +232,15 @@ export class AgentCalendarService {
       cita: { cuando: fmt(t), propiedad: code },
       nota: 'Confirma la cita con calidez usando exactamente este día y hora. Luego usa pasar_a_vendedor con motivo "seguimiento de visita agendada".',
     };
+  }
+
+  /** La primera propiedad ofertable que exista entre los códigos dados. */
+  private async resolveProperty(codes: (string | null | undefined)[]) {
+    for (const raw of new Set(codes.map((c) => String(c ?? '').trim()).filter(Boolean))) {
+      const property = await this.tools.propertyDetail(raw);
+      if ('codigo' in property && property.codigo) return property;
+    }
+    return null;
   }
 
   private toRules(raw: RawRules): Rules {

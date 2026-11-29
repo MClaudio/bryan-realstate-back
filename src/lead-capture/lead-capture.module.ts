@@ -34,6 +34,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
   ],
   exports: [
     WhatsappLinesService,
+    EvolutionApiService,
     ContactGuardService,
     CaptureCoreService,
     KeywordMatcherService,

@@ -127,6 +127,7 @@ export class OutreachRepliesService {
         where: { id: lead.id },
         data: { stage: LeadStage.PERDIDO, lostReason: 'Respondió "Ya no me interesa" al seguimiento', followupsStopped: true },
       });
+      await this.core.notifyStageChange(lead, lead.stage, LeadStage.PERDIDO, null, 'respondió "Ya no me interesa"');
       if (lead.clientId && lead.propertyId) {
         const already = await this.prisma.recommendationFeedback.findFirst({
           where: { propertyId: lead.propertyId, clientId: lead.clientId, deletedAt: null },

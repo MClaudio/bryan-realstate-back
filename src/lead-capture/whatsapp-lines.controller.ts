@@ -3,11 +3,13 @@ import {
   Body,
   Controller,
   Get,
+  Logger,
   NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { WhatsappProvider } from '@prisma/client';
@@ -20,10 +22,14 @@ import { UpdateWhatsappLineDto } from './dto/update-whatsapp-line.dto';
 import { EvolutionApiService } from './evolution-api.service';
 import { WhatsappLinesService } from './whatsapp-lines.service';
 
+type AuthReq = { user: { userId: string } };
+
 /** Configuración → Integraciones: las 3 líneas de WhatsApp. */
 @Controller('whatsapp-lines')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class WhatsappLinesController {
+  private readonly logger = new Logger(WhatsappLinesController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly lines: WhatsappLinesService,
@@ -84,6 +90,16 @@ export class WhatsappLinesController {
   async connect(@Param('id', new ParseUUIDPipe()) id: string) {
     const instance = await this.evolutionInstanceOf(id);
     return this.evolution.connect(instance);
+  }
+
+  /** Desvincula el WhatsApp de la línea (logout en Evolution). La instancia y su configuración se conservan. */
+  @Post(':id/disconnect')
+  @RequirePermission('configuration', 'edit')
+  async disconnect(@Req() req: AuthReq, @Param('id', new ParseUUIDPipe()) id: string) {
+    const instance = await this.evolutionInstanceOf(id);
+    const result = await this.evolution.logout(instance);
+    this.logger.log(`Línea Evolution "${instance}" desvinculada por usuario:${req.user.userId}`);
+    return result;
   }
 
   private async evolutionInstanceOf(id: string): Promise<string> {

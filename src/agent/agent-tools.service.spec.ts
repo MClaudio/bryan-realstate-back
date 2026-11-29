@@ -14,6 +14,8 @@ const makeWorld = (
     message?: Record<string, unknown> | null;
     identity?: { kind: IdentityKind; externalId: string };
     existingClientByPhone?: { id: string } | null;
+    properties?: Record<string, unknown>[];
+    propertyId?: string | null;
   } = {},
 ) => {
   const state = {
@@ -29,6 +31,7 @@ const makeWorld = (
       profileHash: null as string | null,
       contactPreferences: null as unknown,
       stage: LeadStage.NUEVO,
+      propertyId: over.propertyId ?? (null as string | null),
       assignedUserId: 'user-1',
       identity: over.identity ?? { kind: IdentityKind.PHONE, externalId: '+593987654321' },
       client: over.clientId
@@ -46,7 +49,16 @@ const makeWorld = (
       : over.message;
   const prisma = {
     message: { findUnique: jest.fn(async () => message) },
+    property: {
+      findMany: jest.fn(async () => over.properties ?? []),
+      findFirst: jest.fn(async () => (over.properties ?? [])[0] ?? null),
+    },
     lead: {
+      updateMany: jest.fn(async ({ where, data }: { where: { propertyId: null }; data: { propertyId: string } }) => {
+        if (where.propertyId === null && state.lead.propertyId) return { count: 0 };
+        state.lead.propertyId = data.propertyId;
+        return { count: 1 };
+      }),
       findUnique: jest.fn(async () => state.lead),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         state.leadUpdates.push(data);
@@ -74,9 +86,10 @@ const makeWorld = (
     contactIdentity: { update: jest.fn(async () => ({})) },
   };
   const recommendations = { enqueueClient: jest.fn(async () => undefined) };
-  const core = { addEvent: jest.fn(async () => ({})), notifyOwnerOrAdmins: jest.fn() };
-  const service = new AgentToolsService(prisma as never, {} as never, recommendations as never, core as never);
-  return { service, state, prisma, recommendations };
+  const core = { addEvent: jest.fn(async () => ({})), notifyOwnerOrAdmins: jest.fn(), notifyStageChange: jest.fn(async () => undefined) };
+  const files = { getPublicUrl: jest.fn(async () => ({ url: '' })) };
+  const service = new AgentToolsService(prisma as never, files as never, recommendations as never, core as never);
+  return { service, state, prisma, recommendations, core };
 };
 
 describe('AgentToolsService.saveLeadData', () => {
@@ -116,6 +129,12 @@ describe('AgentToolsService.saveLeadData', () => {
     expect(String(state.createdClient?.notes)).toMatch(/\[Asistente .*\] Restricción de contacto: no llamar en la tarde entre semana/);
     expect(recommendations.enqueueClient).toHaveBeenCalledWith('client-new');
     expect(state.leadUpdates.at(-1)).toMatchObject({ stage: LeadStage.INTERESADO });
+  });
+
+  it('al pasar a Interesado avisa el cambio de etapa (actor: el asistente)', async () => {
+    const { service, core } = makeWorld();
+    await service.saveLeadData(claims, { evidenceMessageId: 'm1', interestFacts: [{ field: 'tipo', value: 'Terreno' }] });
+    expect(core.notifyStageChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'lead-1' }), LeadStage.NUEVO, LeadStage.INTERESADO, null, expect.any(String));
   });
 
   it('con Client existente: conserva el texto manual y agrega a las notas', async () => {
@@ -174,6 +193,52 @@ describe('AgentToolsService: WhatsApp dado por Messenger/Instagram', () => {
     expect(await service.bookingCheck(claims)).toMatchObject({ listo: false, faltan: ['telefono_whatsapp'] });
     state.lead.client = { id: 'c1', firstName: 'Martín', lastName: '', email: null, phone: '+593978781341' };
     expect(await service.bookingCheck(claims)).toMatchObject({ listo: true, cliente: { telefono: '+593978781341' } });
+  });
+});
+
+describe('AgentToolsService: la propiedad presentada queda como propiedad de interés', () => {
+  const prop = (id: string, code: string) => ({
+    id,
+    code,
+    propertyType: 'Terreno',
+    referenceSector: 'Vicente Peña Reyes',
+    landArea: 200,
+    constructionArea: 150,
+    price: 150000,
+    hasBasicServices: true,
+    basicServices: [],
+    topography: 'Plana',
+    zone: 'Urbana',
+    cityTime: 1,
+    publicShortDescription: null,
+    publicLongDescription: null,
+    locationUrl: null,
+    city: { name: 'Gualaceo' },
+    files: [],
+  });
+
+  it('la búsqueda devuelve una sola propiedad: se guarda en el lead con su evento', async () => {
+    const { service, state, core } = makeWorld({ properties: [prop('p1', '01')] });
+    await service.searchProperties({ tipo: 'terreno', canton: 'Gualaceo' }, claims);
+    expect(state.lead.propertyId).toBe('p1');
+    expect(core.addEvent).toHaveBeenCalledWith('lead-1', 'propiedad_interes', { codigo: '01', por: 'busqueda' }, 'bot');
+  });
+
+  it('con varias opciones no adivina', async () => {
+    const { service, state } = makeWorld({ properties: [prop('p1', '01'), prop('p2', '02')] });
+    await service.searchProperties({ tipo: 'terreno' }, claims);
+    expect(state.lead.propertyId).toBeNull();
+  });
+
+  it('la ficha pedida se guarda, pero no reemplaza una propiedad de interés que ya tenía', async () => {
+    const fresh = makeWorld({ properties: [prop('p1', '01')] });
+    await fresh.service.propertyDetail('01', claims);
+    expect(fresh.state.lead.propertyId).toBe('p1');
+
+    const withInterest = makeWorld({ properties: [prop('p1', '01')], propertyId: 'p9' });
+    await withInterest.service.propertyDetail('01', claims);
+    expect(withInterest.state.lead.propertyId).toBe('p9');
+    expect(withInterest.core.addEvent).not.toHaveBeenCalled();
   });
 });
 

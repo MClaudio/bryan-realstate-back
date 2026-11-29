@@ -270,6 +270,7 @@ export class ChatwootProcessor implements OnModuleInit {
         `Nuevo lead – ${this.channelLabel(channel)}`,
         `${who}: "${(content ?? '').slice(0, 120)}"`,
         lead,
+        { push: true },
       );
     }
 

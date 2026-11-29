@@ -18,7 +18,7 @@ function setup(appts: Record<string, Record<string, unknown>>) {
       }),
     },
   };
-  const calendar = { createEvent: jest.fn() };
+  const calendar = { createEvent: jest.fn(), updateEvent: jest.fn() };
   const service = new AppointmentGoogleSyncService(prisma as never, calendar as never);
   return { service, prisma, calendar, rows };
 }
@@ -76,4 +76,23 @@ describe('AppointmentGoogleSyncService', () => {
     expect(googleErrorText(googleDown)).toBe('HTTP 403: Request had insufficient authentication scopes.');
     expect(googleErrorText(new Error('socket hang up'))).toBe('socket hang up');
   });
+
+  it('reprogramada (con evento y pendiente): actualiza el evento en vez de crear otro', async () => {
+    const { service, calendar, rows } = setup({ a1: appt('a1', { googleEventId: 'EV1', assignedUser: { firstName: 'Ana', lastName: 'Pérez' }, createdBy: 'usuario' }) });
+    calendar.updateEvent.mockResolvedValue({ id: 'EV1' });
+    await expect(service.sync('a1')).resolves.toBe(true);
+    expect(calendar.createEvent).not.toHaveBeenCalled();
+    expect(calendar.updateEvent.mock.calls[0][0]).toBe('EV1');
+    expect(calendar.updateEvent.mock.calls[0][1].description).toContain('Atiende: Ana Pérez');
+    expect(rows.get('a1')).toMatchObject({ googleEventId: 'EV1', googleSyncPending: false });
+  });
+
+  it('el evento ya no existe en Google (borrado a mano): se crea uno nuevo', async () => {
+    const { service, calendar, rows } = setup({ a1: appt('a1', { googleEventId: 'EV-borrado' }) });
+    calendar.updateEvent.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 404 }));
+    calendar.createEvent.mockResolvedValue({ id: 'EV-nuevo' });
+    await expect(service.sync('a1')).resolves.toBe(true);
+    expect(rows.get('a1')!.googleEventId).toBe('EV-nuevo');
+  });
 });
+

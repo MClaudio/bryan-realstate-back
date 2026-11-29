@@ -184,6 +184,7 @@ export class LeadsService {
           actionType: NotificationActionType.NAVIGATE,
           entityType: 'lead',
           entityId: id,
+          push: true,
         });
       }
     }
@@ -207,7 +208,19 @@ export class LeadsService {
     if (dto.lastName !== undefined) data.lastName = dto.lastName || null;
     if (dto.email !== undefined) data.email = dto.email || null;
 
-    return this.prisma.lead.update({ where: { id }, data, include: LIST_INCLUDE });
+    const updated = await this.prisma.lead.update({ where: { id }, data, include: LIST_INCLUDE });
+    if (dto.stage && dto.stage !== lead.stage) {
+      // Al asesor del lead (o a los admin), salvo a quien hizo el cambio. Si en la misma edición se reasignó,
+      // avisa al nuevo asesor.
+      await this.core.notifyStageChange(
+        { ...lead, assignedUserId: dto.assignedUserId !== undefined ? dto.assignedUserId : lead.assignedUserId },
+        lead.stage,
+        dto.stage,
+        userId,
+        dto.stage === LeadStage.PERDIDO ? dto.lostReason ?? null : null,
+      );
+    }
+    return updated;
   }
 
   /** Convierte el lead en Cliente (o lo vincula si ya existe uno con ese teléfono). */

@@ -26,9 +26,9 @@ interface EvolutionResponse {
 }
 
 /**
- * Backend → Evolution API, solo para ver el estado de las instancias y generar el QR.
+ * Backend → Evolution API: estado de las instancias, QR, desvincular y avisos internos del equipo (sendText por la línea ADMIN).
  * Usa EVOLUTION_API_URL + EVOLUTION_API_KEY (API Key Global) del .env; la clave nunca sale del backend.
- * Las instancias se crean y configuran en Evolution; n8n mantiene su credencial para los mensajes.
+ * Las instancias se crean y configuran en Evolution; n8n mantiene su credencial para los mensajes a clientes.
  */
 @Injectable()
 export class EvolutionApiService {
@@ -67,6 +67,26 @@ export class EvolutionApiService {
     return this.connectionState(instance);
   }
 
+  /**
+   * Envía un texto por una instancia (avisos al equipo por la línea ADMIN). Nunca lanza: devuelve ok o el motivo.
+   * Mismo endpoint y formato que BRE-36 ("Enviar por Evolution"): POST /message/sendText/{instance} { number, text }.
+   */
+  async sendText(instance: string, phone: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.configured) return { ok: false, error: 'Evolution no está configurado (EVOLUTION_API_URL / EVOLUTION_API_KEY)' };
+    const number = String(phone ?? '').replace(/\D/g, '');
+    if (!number) return { ok: false, error: 'teléfono vacío' };
+    try {
+      const res = await this.request('POST', `/message/sendText/${encodeURIComponent(instance)}`, { number, text });
+      if (res.status >= 400) {
+        const detail = typeof res.data?.message === 'string' ? `: ${res.data.message}` : '';
+        return { ok: false, error: `Evolution respondió ${res.status}${detail}`.slice(0, 300) };
+      }
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: `Evolution no respondió: ${errorMessage(error)}`.slice(0, 300) };
+    }
+  }
+
   /** Pide a Evolution el QR para vincular la instancia. Si ya está vinculada devuelve state 'open'. */
   async connect(instance: string): Promise<EvolutionConnectResult> {
     if (!this.configured) {
@@ -102,6 +122,44 @@ export class EvolutionApiService {
     return { state, qr, pairingCode };
   }
 
+  /**
+   * Desvincula el WhatsApp de la instancia (DELETE /instance/logout/{instance}). La instancia sigue existiendo
+   * en Evolution con su configuración; para volver a usarla se genera otro QR.
+   */
+  async logout(instance: string): Promise<{ state: EvolutionState }> {
+    if (!this.configured) {
+      throw new ServiceUnavailableException(
+        'Evolution no está configurado: faltan EVOLUTION_API_URL y EVOLUTION_API_KEY en el .env del backend.',
+      );
+    }
+    this.stateCache.delete(instance);
+    let res: EvolutionResponse;
+    try {
+      res = await this.request('DELETE', `/instance/logout/${encodeURIComponent(instance)}`);
+    } catch (error) {
+      this.logger.warn(`No se pudo desvincular en Evolution (${instance}): ${errorMessage(error)}`);
+      throw new BadGatewayException('Evolution no respondió. Revisa que el servidor esté en línea.');
+    }
+    if (res.status === 404) {
+      throw new NotFoundException(`La instancia "${instance}" no existe en Evolution.`);
+    }
+    if (res.status === 401 || res.status === 403) {
+      this.logger.warn(`Evolution rechazó la API Key (${res.status})`);
+      throw new BadGatewayException('Evolution rechazó la API Key Global. Revisa EVOLUTION_API_KEY.');
+    }
+    if (res.status >= 400) {
+      // Evolution responde 400 si la instancia ya no estaba vinculada: se comprueba el estado real.
+      const state = await this.connectionState(instance);
+      if (state === 'open') {
+        this.logger.warn(`Evolution logout(${instance}) respondió ${res.status}`);
+        throw new BadGatewayException(`Evolution no pudo desvincular la línea (${res.status}).`);
+      }
+      return { state };
+    }
+    this.stateCache.set(instance, { at: Date.now(), state: 'close' });
+    return { state: 'close' };
+  }
+
   private baseUrl(): string {
     return String(this.config.get<string>('EVOLUTION_API_URL') ?? '')
       .trim()
@@ -112,10 +170,15 @@ export class EvolutionApiService {
     return String(this.config.get<string>('EVOLUTION_API_KEY') ?? '').trim();
   }
 
-  private async request(method: 'GET', path: string): Promise<EvolutionResponse> {
+  private async request(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<EvolutionResponse> {
     const res = await fetch(`${this.baseUrl()}${path}`, {
       method,
-      headers: { apikey: this.apiKey(), accept: 'application/json' },
+      headers: {
+        apikey: this.apiKey(),
+        accept: 'application/json',
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const text = await res.text();

@@ -84,6 +84,38 @@ describe('EvolutionApiService', () => {
     await expect(configured().connect('x')).rejects.toBeInstanceOf(BadGatewayException);
   });
 
+  it('logout hace DELETE /instance/logout y deja la línea en close', async () => {
+    fetchMock.mockResolvedValue(reply(200, { status: 'SUCCESS', error: false }));
+    const svc = configured();
+    await expect(svc.logout('asesor')).resolves.toEqual({ state: 'close' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://evo.test/instance/logout/asesor');
+    expect(init.method).toBe('DELETE');
+    await expect(svc.cachedConnectionState('asesor')).resolves.toBe('close');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('logout de una línea que ya no estaba vinculada no falla', async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply(400, { message: 'The "asesor" instance is not connected' }))
+      .mockResolvedValueOnce(reply(200, { instance: { state: 'close' } }));
+    await expect(configured().logout('asesor')).resolves.toEqual({ state: 'close' });
+  });
+
+  it('logout traduce los errores de Evolution', async () => {
+    fetchMock.mockResolvedValueOnce(reply(404, {}));
+    await expect(configured().logout('x')).rejects.toBeInstanceOf(NotFoundException);
+    fetchMock.mockResolvedValueOnce(reply(403, {}));
+    await expect(configured().logout('x')).rejects.toBeInstanceOf(BadGatewayException);
+    fetchMock
+      .mockResolvedValueOnce(reply(500, {}))
+      .mockResolvedValueOnce(reply(200, { instance: { state: 'open' } }));
+    await expect(configured().logout('x')).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(new EvolutionApiService(config({})).logout('x')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+
   it('connect sin configurar → 503', async () => {
     await expect(new EvolutionApiService(config({})).connect('x')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
