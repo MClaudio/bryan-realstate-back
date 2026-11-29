@@ -158,7 +158,7 @@ export class IntegrationCredentialsService {
       const row = byProvider.get(provider) ?? null;
       const secrets = this.sec<Record<string, string>>(row);
       const maskedSecrets = Object.fromEntries(
-        [...EDITABLE_FIELDS[provider].secrets, ...(provider === 'META' ? ['webhookVerifyToken'] : [])].map((k) => [k, mask(secrets[k])]),
+        EDITABLE_FIELDS[provider].secrets.map((k) => [k, mask(secrets[k])]),
       );
       const base = {
         provider,

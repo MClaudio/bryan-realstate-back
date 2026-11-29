@@ -255,6 +255,17 @@ describe('IntegrationCredentialsService', () => {
     expect(await ctx.service.verifyMetaWebhookSignature(body.toString('base64'), '')).toEqual({ valid: false });
   });
 
+  it('el token de verificación escrito en Conexiones es el que acepta el webhook de Meta', async () => {
+    const ctx = setup();
+    await seed(ctx, 'META', { secrets: { appSecret: 'app-secret', webhookVerifyToken: 'generado' } });
+    await ctx.service.updateSettings('META', { secrets: { webhookVerifyToken: ' mi-token-propio ' } }, 'u1');
+    expect(await ctx.service.verifyMetaWebhook('subscribe', 'mi-token-propio', 'CH')).toEqual({ ok: true, challenge: 'CH' });
+    expect(await ctx.service.verifyMetaWebhook('subscribe', 'generado', 'CH')).toEqual({ ok: false, challenge: null });
+    // vacío no borra el guardado, y la vista solo muestra los últimos 4 caracteres
+    const view = await ctx.service.updateSettings('META', { secrets: { webhookVerifyToken: '' } }, 'u1');
+    expect(view?.secrets.webhookVerifyToken).toBe('••••opio');
+  });
+
   it('desconectar borra los tokens y conserva la configuración de la app', async () => {
     const ctx = setup();
     await seed(ctx, 'TIKTOK', { config: { clientKey: 'ck' }, secrets: { clientSecret: 'cs' }, accessToken: 'A', refreshToken: 'R' });

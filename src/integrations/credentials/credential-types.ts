@@ -52,7 +52,8 @@ export interface GoogleSecrets {
  * (evita que el frontend escriba datos que solo deben venir de Meta/TikTok, como el token o el pageId resuelto).
  */
 export const EDITABLE_FIELDS: Record<CredentialProvider, { config: string[]; secrets: string[] }> = {
-  META: { config: ['appId', 'graphVersion', 'redirectUri', 'pageId'], secrets: ['appSecret'] },
+  // webhookVerifyToken: el mismo "Identificador de verificación" que se escribe en el panel de Webhooks de Meta.
+  META: { config: ['appId', 'graphVersion', 'redirectUri', 'pageId'], secrets: ['appSecret', 'webhookVerifyToken'] },
   TIKTOK: { config: ['clientKey', 'scopes', 'redirectUri'], secrets: ['clientSecret'] },
   WHATSAPP: { config: ['phoneNumberId', 'wabaId', 'graphVersion'], secrets: [] },
   GOOGLE: { config: ['clientId', 'redirectUri'], secrets: ['clientSecret'] },
