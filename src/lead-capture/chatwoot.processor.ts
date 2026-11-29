@@ -37,9 +37,29 @@ const STATUS: Record<string, ConversationStatus> = {
 const HUMAN_LABEL = 'humano';
 
 /**
+ * ¿El bot queda pausado en una conversación de las bandejas de Meta?
+ * - Etiqueta "humano" (la pone el asesor o el traspaso del agente): pausado.
+ * - Devuelta a "pending" o resuelta: el bot retoma (la próxima vez que el cliente escriba, responde).
+ * - Cualquier otro estado (open, snoozed): sigue como estaba, y solo se mantiene pausado si un asesor
+ *   respondió en la conversación. El estado "open" por sí solo NO pausa: Chatwoot crea las conversaciones
+ *   abiertas cuando la bandeja no tiene bot, y las reabre así cuando el cliente vuelve a escribir.
+ */
+export function chatwootBotPaused(input: {
+  labels: string[];
+  status: string | undefined;
+  current: boolean;
+  humanReplied: boolean;
+}): boolean {
+  if (input.labels.includes(HUMAN_LABEL)) return true;
+  if (input.status === 'pending' || input.status === 'resolved') return false;
+  return input.current && input.humanReplied;
+}
+
+/**
  * Eventos de Chatwoot (BRE-30, ya releídos en la API de Chatwoot por n8n).
  * - Bandejas de Meta (WhatsApp Cloud, Messenger, Instagram): conversación, mensajes, lead y bot.
- *   El bot solo responde con la conversación en "pending" y sin la etiqueta "humano".
+ *   El bot responde salvo que la conversación tenga la etiqueta "humano" o que un asesor haya respondido
+ *   en ella (ver chatwootBotPaused). Retoma al devolverla a "pending" o al resolverla.
  * - Bandejas espejo de Evolution (líneas ADMIN/ASESOR): si el asesor responde desde Chatwoot,
  *   se envía por Evolution (BRE-36 "send"). Lo publicado por el propio espejo se ignora (anti-bucle).
  */
@@ -234,7 +254,7 @@ export class ChatwootProcessor implements OnModuleInit {
         assigneeName: data.conversation.assigneeName ?? conversation.assigneeName,
         // Un humano respondió (no el bot): el bot se pausa en esta conversación.
         ...(senderType === MessageSender.AGENT ? { botPaused: true } : {}),
-        ...(incoming ? { botPaused: this.isPausedByState(data, conversation.botPaused) } : {}),
+        ...(incoming ? { botPaused: await this.isPausedByState(data, conversation.id, conversation.botPaused) } : {}),
       },
     });
 
@@ -251,15 +271,15 @@ export class ChatwootProcessor implements OnModuleInit {
     if (incoming) await this.clientFlow.onIncoming({ line, conversation, lead });
   }
 
-  /**
-   * El bot responde solo con la conversación en "pending" y sin la etiqueta "humano".
-   * (Al responder un agente, Chatwoot la pasa a "open"; para que el bot retome, el vendedor la
-   * devuelve a "pending" o quita la etiqueta.)
-   */
-  private isPausedByState(data: ChatwootEventData, _current: boolean): boolean {
+  /** Ver chatwootBotPaused. Solo consulta los mensajes cuando hace falta confirmar una pausa vigente. */
+  private async isPausedByState(data: ChatwootEventData, conversationId: string, current: boolean): Promise<boolean> {
     const labels = data.conversation.labels ?? [];
-    if (labels.includes(HUMAN_LABEL)) return true;
-    return data.conversation.status !== 'pending';
+    const status = data.conversation.status;
+    const needsCheck = current && !labels.includes(HUMAN_LABEL) && status !== 'pending' && status !== 'resolved';
+    const humanReplied = needsCheck
+      ? (await this.prisma.message.count({ where: { conversationId, senderType: MessageSender.AGENT } })) > 0
+      : false;
+    return chatwootBotPaused({ labels, status, current, humanReplied });
   }
 
   private async handleConversationChange(data: ChatwootEventData): Promise<void | 'IGNORED'> {
@@ -267,7 +287,7 @@ export class ChatwootProcessor implements OnModuleInit {
       where: { chatwootConversationId: data.conversation.id },
     });
     if (!conversation) return 'IGNORED';
-    const paused = this.isPausedByState(data, conversation.botPaused);
+    const paused = await this.isPausedByState(data, conversation.id, conversation.botPaused);
     await this.prisma.conversation.update({
       where: { id: conversation.id },
       data: {
@@ -276,8 +296,9 @@ export class ChatwootProcessor implements OnModuleInit {
         botPaused: paused,
       },
     });
-    // Devuelta a "pending" sin "humano": el bot retoma también a nivel de lead.
-    if (!paused && conversation.leadId) {
+    // El bot retoma (pending, resuelta o sin motivo para seguir pausado): también a nivel de lead.
+    // Solo al pasar de pausado a activo, para no registrar "bot_reactivado" en cada cambio de la conversación.
+    if (conversation.botPaused && !paused && conversation.leadId) {
       await this.prisma.lead.update({ where: { id: conversation.leadId }, data: { botPaused: false } });
       await this.core.addEvent(conversation.leadId, 'bot_reactivado', { chatwoot: data.conversation.id }, 'sistema');
     }
