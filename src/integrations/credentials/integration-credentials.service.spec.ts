@@ -255,6 +255,17 @@ describe('IntegrationCredentialsService', () => {
     expect(await ctx.service.verifyMetaWebhookSignature(body.toString('base64'), '')).toEqual({ valid: false });
   });
 
+  it('registra la prueba del panel de Meta en la conexión, sin tocar el estado ni los tokens', async () => {
+    const ctx = setup();
+    await seed(ctx, 'META', { config: { pageId: 'P1' }, accessToken: 'PAGE', status: CredentialStatus.CONNECTED });
+    const res = await ctx.service.recordMetaWebhookTest('page', 'feed');
+    expect(res.ok).toBe(true);
+    const row = ctx.prisma.rows.get('META')!;
+    expect(row.config).toMatchObject({ pageId: 'P1', webhookLastTestAt: res.receivedAt, webhookLastTestField: 'page/feed' });
+    expect(row.status).toBe(CredentialStatus.CONNECTED);
+    expect(row.accessToken).toBeTruthy();
+  });
+
   it('el token de verificación escrito en Conexiones es el que acepta el webhook de Meta', async () => {
     const ctx = setup();
     await seed(ctx, 'META', { secrets: { appSecret: 'app-secret', webhookVerifyToken: 'generado' } });

@@ -91,6 +91,16 @@ export class MetaWebhookVerifyDto {
   challenge?: string;
 }
 
+/** Ejemplo enviado desde el botón "Probar" del panel de Webhooks de Meta (BRE-10 lo reconoce por entry.id = "0"). */
+export class MetaWebhookTestDto {
+  @IsIn(['page', 'instagram'])
+  object!: string;
+
+  @IsString()
+  @MaxLength(64)
+  field!: string;
+}
+
 export class MetaVerifySignatureDto {
   @IsString()
   @MaxLength(2_000_000)

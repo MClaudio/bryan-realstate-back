@@ -22,6 +22,7 @@ import {
   MetaManualDto,
   MetaPageDto,
   MetaVerifySignatureDto,
+  MetaWebhookTestDto,
   MetaWebhookVerifyDto,
   OAuthCallbackDto,
   PROVIDER_VALUES,
@@ -125,6 +126,12 @@ export class InternalCredentialsController {
   @HttpCode(200)
   webhookVerify(@Body() dto: MetaWebhookVerifyDto) {
     return this.credentials.verifyMetaWebhook(dto.mode ?? '', dto.verifyToken ?? '', dto.challenge ?? '');
+  }
+
+  @Post('meta/webhook-test')
+  @HttpCode(200)
+  webhookTest(@Body() dto: MetaWebhookTestDto) {
+    return this.credentials.recordMetaWebhookTest(dto.object, dto.field);
   }
 
   @Post('meta/verify-signature')

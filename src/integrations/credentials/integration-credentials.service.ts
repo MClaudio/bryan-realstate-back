@@ -562,6 +562,16 @@ export class IntegrationCredentialsService {
     return { ok, challenge: ok ? challenge : null };
   }
 
+  /**
+   * Ejemplo del botón "Probar" del panel de Webhooks de Meta, ya con la firma validada por BRE-10.
+   * Solo deja constancia de que el camino Meta → n8n → backend funciona: no crea comentarios ni leads.
+   */
+  async recordMetaWebhookTest(object: string, field: string): Promise<{ ok: true; receivedAt: string }> {
+    const receivedAt = new Date().toISOString();
+    await this.save(CredentialProvider.META, { config: { webhookLastTestAt: receivedAt, webhookLastTestField: `${object}/${field}` } });
+    return { ok: true, receivedAt };
+  }
+
   /** Firma de un evento de Meta reenviado por n8n con el cuerpo crudo en base64. */
   async verifyMetaWebhookSignature(rawBodyBase64: string, signature: string): Promise<{ valid: boolean }> {
     const appSecret = this.sec<MetaSecrets>(await this.row(CredentialProvider.META)).appSecret;

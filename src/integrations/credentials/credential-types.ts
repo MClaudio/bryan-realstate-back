@@ -14,6 +14,10 @@ export interface MetaConfig {
   igUsername?: string;
   webhookUrl?: string;
   webhookSubscribedAt?: string;
+  /** Última prueba del panel de Webhooks de Meta que llegó al backend (no crea comentarios ni leads). */
+  webhookLastTestAt?: string;
+  /** Objeto y campo de esa prueba, por ejemplo "page/feed" o "instagram/comments". */
+  webhookLastTestField?: string;
 }
 export interface MetaSecrets {
   appSecret?: string;
