@@ -2,7 +2,7 @@ import { ConflictException, BadRequestException } from '@nestjs/common';
 import { CredentialProvider, CredentialStatus } from '@prisma/client';
 import { createHmac } from 'crypto';
 import { CredentialsCryptoService } from './credentials-crypto.service';
-import { IntegrationCredentialsService } from './integration-credentials.service';
+import { IntegrationCredentialsService, PAGE_WEBHOOK_FIELDS } from './integration-credentials.service';
 
 const KEY = Buffer.alloc(32, 3).toString('base64');
 const H = 3600_000;
@@ -233,7 +233,7 @@ describe('IntegrationCredentialsService', () => {
     expect(row.accessExpiresAt).toBeNull();
   });
 
-  it('Registrar webhooks: Instagram con comentarios y mensajería (Chatwoot comparte la app), aunque la página no tenga Instagram', async () => {
+  it('Registrar webhooks: página e Instagram con comentarios y mensajería (Chatwoot comparte la app), aunque la página no tenga Instagram', async () => {
     const ctx = setup();
     await seed(ctx, 'META', {
       config: { appId: '1', pageId: 'P1' },
@@ -246,9 +246,14 @@ describe('IntegrationCredentialsService', () => {
       .filter(([url]) => String(url).endsWith('/1/subscriptions'))
       .map(([, init]) => Object.fromEntries(new URLSearchParams(String((init as RequestInit).body))));
     expect(bodies).toEqual([
-      expect.objectContaining({ object: 'page', fields: 'feed' }),
+      expect.objectContaining({ object: 'page', fields: PAGE_WEBHOOK_FIELDS }),
       expect.objectContaining({ object: 'instagram', fields: 'comments,messages,messaging_postbacks,messaging_seen' }),
     ]);
+    // La página conserva los campos de Messenger de Chatwoot (suscribir reemplaza la lista).
+    const page = ctx.http.mock.calls.find(([url]) => String(url).endsWith('/P1/subscribed_apps'));
+    const pageBody = new URLSearchParams(String((page?.[1] as RequestInit).body));
+    expect(pageBody.get('subscribed_fields')).toBe(PAGE_WEBHOOK_FIELDS);
+    expect(PAGE_WEBHOOK_FIELDS.split(',')).toEqual(expect.arrayContaining(['feed', 'messages', 'message_echoes']));
   });
 
   it('OAuth: rechaza un state desconocido o de otro proveedor', async () => {

@@ -47,6 +47,13 @@ const OAUTH_STATE_TTL_S = 600;
 const FORCE_REFRESH_EVERY_S = 60;
 /** Comentarios para la plataforma + mensajería que BRE-10 reenvía a Chatwoot (comparten la app de Meta). */
 export const INSTAGRAM_WEBHOOK_FIELDS = 'comments,messages,messaging_postbacks,messaging_seen';
+/**
+ * Página de Facebook: "feed" (comentarios, plataforma) + los campos de Messenger que suscribe Chatwoot
+ * (Channel::FacebookPage#subscribe). Suscribir la página reemplaza la lista de campos de la app: si aquí
+ * solo fuera "feed", Chatwoot dejaría de recibir los mensajes de Messenger.
+ */
+export const PAGE_WEBHOOK_FIELDS =
+  'feed,messages,messaging_postbacks,message_deliveries,message_echoes,message_reads,standby,messaging_handovers';
 
 const PROVIDERS: CredentialProvider[] = [
   CredentialProvider.META,
@@ -546,9 +553,10 @@ export class IntegrationCredentialsService {
     row = await this.save(CredentialProvider.META, { secrets: { webhookVerifyToken: verifyToken }, config: { webhookUrl: callbackUrl } });
 
     const api = this.meta(row);
-    await api.subscribeApp({ appId, appSecret, object: 'page', fields: 'feed', callbackUrl, verifyToken });
-    // Siempre, aunque la página no tenga Instagram: la app la comparte Chatwoot, cuyos mensajes directos de
-    // Instagram llegan por esta misma URL y BRE-10 se los reenvía. Una sola URL por objeto en cada app.
+    // La app la comparte Chatwoot: sus mensajes directos (Messenger e Instagram) llegan por esta misma URL y
+    // BRE-10 se los reenvía. Meta admite una sola URL por objeto en cada app.
+    await api.subscribeApp({ appId, appSecret, object: 'page', fields: PAGE_WEBHOOK_FIELDS, callbackUrl, verifyToken });
+    // Siempre, aunque la página no tenga Instagram.
     await api.subscribeApp({
       appId,
       appSecret,
@@ -557,7 +565,7 @@ export class IntegrationCredentialsService {
       callbackUrl,
       verifyToken,
     });
-    await api.subscribePage(c.pageId, pageToken, 'feed');
+    await api.subscribePage(c.pageId, pageToken, PAGE_WEBHOOK_FIELDS);
     await this.save(CredentialProvider.META, { config: { webhookSubscribedAt: new Date().toISOString() }, updatedById: userId });
     return { subscribed: true, instagram: !!c.igUserId, view: await this.viewOne(CredentialProvider.META) };
   }
