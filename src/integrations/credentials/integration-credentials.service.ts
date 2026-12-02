@@ -423,7 +423,7 @@ export class IntegrationCredentialsService {
     if (provider === CredentialProvider.TIKTOK) {
       const c = this.cfg<TikTokConfig>(row);
       if (!c.clientKey || !this.sec<TikTokSecrets>(row).clientSecret) {
-        throw new BadRequestException('Primero guarda el Client Key y el Client Secret de TikTok.');
+        throw new BadRequestException('Primero guarda el App ID y el App Secret de TikTok.');
       }
       await this.redis.set(`bre:oauth-state:${state}`, provider, 'EX', OAUTH_STATE_TTL_S);
       return {
