@@ -20,6 +20,7 @@ import { RequirePermission } from '../profiles/require-permission.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompanyFaqDto, UpdateAgentSettingsDto, UpdateCompanyFaqDto } from './dto/agent-settings.dto';
 import { validateDmTemplate, validateTiktokReply } from '../lead-capture/comment-dm';
+import { normalizeStyleExamples, validateStyleExamples } from './style-examples';
 
 /** Configuración → Agente IA: ajustes, información de la empresa (FAQ) y auditoría de respuestas. */
 @Controller('agent-settings')
@@ -51,12 +52,20 @@ export class AgentSettingsController {
     }
     const dmError = validateDmTemplate(dto.defaultDmTemplate);
     if (dmError) throw new BadRequestException(dmError);
+    const styleExamples = dto.styleExamples ? normalizeStyleExamples(dto.styleExamples) : undefined;
+    const examplesError = styleExamples ? validateStyleExamples(styleExamples) : null;
+    if (examplesError) throw new BadRequestException(examplesError);
     const row = await this.settingsRow();
-    const { nonWorkingDays, ...rest } = dto;
+    const { nonWorkingDays, guideMessages, ...rest } = dto;
+    delete rest.styleExamples;
+    // De los mensajes guía solo existe el de respaldo (no_data).
+    const noData = typeof guideMessages?.no_data === 'string' ? guideMessages.no_data.trim().slice(0, 400) : '';
     return this.prisma.leadCaptureSettings.update({
       where: { id: row.id },
       data: {
         ...(rest as Prisma.LeadCaptureSettingsUpdateInput),
+        ...(guideMessages ? { guideMessages: noData ? { no_data: noData } : Prisma.DbNull } : {}),
+        ...(styleExamples ? { styleExamples } : {}),
         ...(nonWorkingDays ? { nonWorkingDays: nonWorkingDays.map((d) => new Date(`${d}T00:00:00Z`)) } : {}),
       },
     });

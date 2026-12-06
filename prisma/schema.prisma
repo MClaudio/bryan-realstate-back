@@ -1204,8 +1204,10 @@ model LeadCaptureSettings {
   defaultDmTemplate   String?    @map("default_dm_template")
   publicReplyVariants String[]   @map("public_reply_variants")
   tiktokReplyVariants String[]   @map("tiktok_reply_variants")
-  /// { out_of_scope, no_data, not_found, handoff }
+  /// { no_data }: mensaje de respaldo cuando la respuesta de la IA se bloquea o la IA no responde
   guideMessages       Json?      @map("guide_messages")
+  /// Mensajes reales del equipo (anonimizados) que el agente imita en tono; nunca son fuente de datos
+  styleExamples       String[]   @default([]) @map("style_examples")
   privacyNoticeUrl    String?    @map("privacy_notice_url")
   /// URL web de Chatwoot y número de cuenta (no son secretos): para los enlaces "Abrir en Chatwoot"
   chatwootBaseUrl     String?    @map("chatwoot_base_url")

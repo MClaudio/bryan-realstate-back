@@ -332,7 +332,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         useTu: settings?.useTuDefault ?? true,
         maxEmojisPerMessage: settings?.maxEmojisPerMessage ?? 1,
         companyWaNumber: settings?.companyWaNumber ?? null,
-        guideMessages: settings?.guideMessages ?? null,
+        styleExamples: settings?.styleExamples ?? [],
         privacyNoticeUrl: settings?.privacyNoticeUrl ?? null,
         firstContact:
           history.filter((m) => m.senderType === MessageSender.BOT).length ===
