@@ -641,6 +641,8 @@ enum LeadChannel {
   TIKTOK_DM
   ALERTA
   MANUAL
+  /// Chat de la página web (bandeja Website de Chatwoot)
+  WEB_CHAT
 }
 
 /// Identificador de una persona en un canal (el teléfono une las 3 líneas de WhatsApp).
@@ -650,6 +652,8 @@ enum IdentityKind {
   INSTAGRAM_IGSID
   TIKTOK_USER
   FACEBOOK_USER
+  /// Visitante del chat de la página web (source_id del contact_inbox de Chatwoot)
+  WEB_VISITOR
 }
 
 enum LeadStage {

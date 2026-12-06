@@ -262,9 +262,12 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           lead.identity.kind === IdentityKind.PHONE
             ? lead.identity.externalId
             : lead.client?.phone || lead.phone || null,
+        // Canales sin teléfono verificado (Messenger, Instagram, chat de la web): el agente pide el WhatsApp
+        // para agendar o enviar avisos. BRE-31 toma el nombre del canal de "channel".
         isMessengerOrInstagram:
           conversation.channel === LeadChannel.MESSENGER ||
-          conversation.channel === LeadChannel.INSTAGRAM,
+          conversation.channel === LeadChannel.INSTAGRAM ||
+          conversation.channel === LeadChannel.WEB_CHAT,
       },
       lead: {
         ref: lead.refCode,

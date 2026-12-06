@@ -120,6 +120,8 @@ export class ChatwootProcessor implements OnModuleInit {
         return LeadChannel.MESSENGER;
       case 'Channel::Instagram':
         return LeadChannel.INSTAGRAM;
+      case 'Channel::WebWidget':
+        return LeadChannel.WEB_CHAT;
       default:
         return null;
     }
@@ -132,12 +134,32 @@ export class ChatwootProcessor implements OnModuleInit {
       const phone = toE164(c.phone) ?? toE164(c.sourceId ? `+${c.sourceId}` : null);
       return phone ? { kind: IdentityKind.PHONE, externalId: phone } : null;
     }
+    if (channel === LeadChannel.WEB_CHAT) {
+      // El teléfono o el correo del formulario del chat NO identifican a la persona: cualquiera puede escribir
+      // el número de otro y vería su historial. Se identifica al visitante por su sesión del chat (source_id).
+      const visitor = c.sourceId || (c.id ? `cw-contact:${c.id}` : null);
+      return visitor ? { kind: IdentityKind.WEB_VISITOR, externalId: String(visitor) } : null;
+    }
     const id = c.sourceId || c.identifier;
     if (!id) return null;
     return {
       kind: channel === LeadChannel.INSTAGRAM ? IdentityKind.INSTAGRAM_IGSID : IdentityKind.MESSENGER_PSID,
       externalId: String(id),
     };
+  }
+
+  /**
+   * Chat de la web: el nombre, teléfono y correo que el visitante dejó en el formulario del chat se guardan en el
+   * lead (si aún no los tiene) para no volver a pedirlos. No se usan para unirlo con otros leads.
+   */
+  private webContactData(channel: LeadChannel, lead: Lead, data: ChatwootEventData): Prisma.LeadUpdateInput {
+    if (channel !== LeadChannel.WEB_CHAT) return {};
+    const out: Prisma.LeadUpdateInput = {};
+    const phone = toE164(data.contact?.phone ?? null);
+    const email = String(data.contact?.email ?? '').trim().toLowerCase();
+    if (!lead.phone && phone) out.phone = phone;
+    if (!lead.email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) out.email = email;
+    return out;
   }
 
   private async handleMessage(
@@ -216,7 +238,11 @@ export class ChatwootProcessor implements OnModuleInit {
       leadCreated = ensured.created;
     }
 
-    const leadUpdate: Prisma.LeadUpdateInput = { lastMessageAt: sentAt, chatwootConversationId: data.conversation.id };
+    const leadUpdate: Prisma.LeadUpdateInput = {
+      lastMessageAt: sentAt,
+      chatwootConversationId: data.conversation.id,
+      ...(incoming ? this.webContactData(channel, lead, data) : {}),
+    };
     if (!incoming && senderType === MessageSender.AGENT && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
     if (!incoming && senderType === MessageSender.BOT && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
 
@@ -392,6 +418,8 @@ export class ChatwootProcessor implements OnModuleInit {
       ? 'Messenger'
       : channel === LeadChannel.INSTAGRAM
         ? 'Instagram'
-        : 'WhatsApp Empresa';
+        : channel === LeadChannel.WEB_CHAT
+          ? 'Chat de la web'
+          : 'WhatsApp Empresa';
   }
 }

@@ -9,7 +9,7 @@ export interface ChatwootEventData {
     inboxId: number;
     status: 'open' | 'pending' | 'resolved' | 'snoozed';
     labels?: string[];
-    /** Channel::Whatsapp | Channel::FacebookPage | Channel::Instagram | Channel::Api … */
+    /** Channel::Whatsapp | Channel::FacebookPage | Channel::Instagram | Channel::WebWidget | Channel::Api … */
     channelType?: string;
     assigneeName?: string | null;
   };
@@ -17,7 +17,9 @@ export interface ChatwootEventData {
     id: number;
     name?: string | null;
     phone?: string | null;
-    /** PSID / IGSID (source_id del contact_inbox) */
+    /** Correo del contacto (chat de la web: el que dejó en el formulario del chat) */
+    email?: string | null;
+    /** PSID / IGSID / sesión del chat de la web (source_id del contact_inbox) */
     sourceId?: string | null;
     identifier?: string | null;
   };
