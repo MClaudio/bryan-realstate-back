@@ -1,5 +1,6 @@
-import { IsBoolean, IsDate, IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID, MinLength, MaxLength } from 'class-validator';
+import { IsBoolean, IsDate, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MinLength, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
+import { AlertsPreference } from '@prisma/client';
 
 export class CreateClientDto {
   @IsString()
@@ -54,4 +55,9 @@ export class CreateClientDto {
   @IsString()
   @IsOptional()
   interestDescription?: string;
+
+  /** Avisos de nuevas propiedades: DEFAULT, REQUESTED (pidió avisos) u OPTED_OUT (no desea recibirlos). */
+  @IsEnum(AlertsPreference)
+  @IsOptional()
+  alertsPreference?: AlertsPreference;
 }

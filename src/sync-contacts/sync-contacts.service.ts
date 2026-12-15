@@ -129,6 +129,10 @@ export class SyncContactsService implements OnModuleInit {
         return this.googleContactsService.exchangeCodeForTokens(code);
     }
 
+    disconnectGoogle() {
+        return this.googleContactsService.disconnect();
+    }
+
     async getGoogleStatus() {
         const status = await this.googleContactsService.getTokenStatus();
         const lastLog = await this.prisma.contactSyncLog.findFirst({
@@ -418,25 +422,32 @@ export class SyncContactsService implements OnModuleInit {
                     continue;
                 }
 
-                const existingClient = await this.prisma.client.findFirst({
-                    where: {
-                        OR: [
-                            googleContactId ? { googleContactId } : undefined,
-                            normalizedEmail ? { email: normalizedEmail } : undefined,
-                            formattedPhone ? { phone: formattedPhone } : undefined,
-                            normalizedPhone ? { phone: normalizedPhone } : undefined,
-                        ].filter(Boolean) as Array<{ googleContactId?: string; email?: string | null; phone?: string }>,
-                    },
-                    select: {
-                        id: true,
-                        firstName: true,
-                        lastName: true,
-                        email: true,
-                        phone: true,
-                        googleContactId: true,
-                        interestDescription: true,
-                    },
-                });
+                const clientSelect = { id: true, googleContactId: true } as const;
+
+                // Primero el cliente ya vinculado a este contacto de Google: si se busca con un OR,
+                // puede salir otro cliente con el mismo teléfono/email y chocar con el @unique de google_contact_id.
+                let existingClient = googleContactId
+                    ? await this.prisma.client.findUnique({ where: { googleContactId }, select: clientSelect })
+                    : null;
+
+                if (!existingClient) {
+                    const fallbackWhere = [
+                        normalizedEmail ? { email: normalizedEmail } : undefined,
+                        formattedPhone ? { phone: formattedPhone } : undefined,
+                        normalizedPhone ? { phone: normalizedPhone } : undefined,
+                    ].filter(Boolean) as Array<{ email?: string | null; phone?: string }>;
+
+                    const fallbackClient = fallbackWhere.length
+                        ? await this.prisma.client.findFirst({ where: { OR: fallbackWhere }, select: clientSelect })
+                        : null;
+
+                    // Si ese cliente ya está vinculado a OTRO contacto de Google, no se pisa con datos ajenos.
+                    const linkedToAnotherContact =
+                        googleContactId &&
+                        fallbackClient?.googleContactId &&
+                        fallbackClient.googleContactId !== googleContactId;
+                    existingClient = linkedToAnotherContact ? null : fallbackClient;
+                }
 
                 const { firstName, lastName } = normalizeNamePair(
                     selectedContact.firstName,
@@ -445,18 +456,26 @@ export class SyncContactsService implements OnModuleInit {
                 );
                 const incomingBiography = selectedContact.biography?.trim() || null;
                 if (existingClient) {
-                    await this.prisma.client.update({
-                        where: { id: existingClient.id },
-                        data: {
-                            firstName,
-                            lastName,
-                            email: normalizedEmail,
-                            phone: formattedPhone,
-                            googleContactId: googleContactId ?? existingClient.googleContactId,
-                            interestDescription: incomingBiography,
-                            googleSyncedAt: new Date(),
-                        },
-                    });
+                    try {
+                        await this.prisma.client.update({
+                            where: { id: existingClient.id },
+                            data: {
+                                firstName,
+                                lastName,
+                                email: normalizedEmail,
+                                phone: formattedPhone,
+                                googleContactId: googleContactId ?? existingClient.googleContactId,
+                                interestDescription: incomingBiography,
+                                googleSyncedAt: new Date(),
+                            },
+                        });
+                    } catch (error) {
+                        // Un contacto con conflicto no debe tumbar toda la sincronización.
+                        const message = error instanceof Error ? error.message : 'Unknown error';
+                        this.logger.warn(
+                            `No se pudo actualizar el cliente ${existingClient.id} desde Google (${googleContactId ?? 'sin id'}): ${message}`,
+                        );
+                    }
                 }
 
                 duplicatesIgnored += 1;
@@ -704,6 +723,47 @@ export class SyncContactsService implements OnModuleInit {
             const message = error instanceof Error ? error.message : 'Unknown error';
             this.logger.error(`Scheduled sync failed: ${message}`);
         }
+
+        // Clientes guardados en la plataforma que no llegaron a Google (Google no respondió al crearlos).
+        await this.retryPendingClientsToGoogle();
+    }
+
+    /**
+     * Sube a Google Contacts los clientes que quedaron sin googleContactId. El cliente siempre se guarda primero
+     * en la base de datos (syncClientToGoogle no lanza); aquí se reintenta. Si Google sigue sin responder, se
+     * corta el lote y se prueba en el próximo ciclo.
+     */
+    async retryPendingClientsToGoogle(batch = 25): Promise<{ synced: number; pending: number }> {
+        const pending = await this.prisma.client.findMany({
+            where: { googleContactId: null },
+            orderBy: { createdAt: 'asc' },
+            take: batch,
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true,
+                interestDescription: true,
+                googleContactId: true,
+            },
+        });
+        let synced = 0;
+        let attempted = 0;
+        for (const client of pending) {
+            if (!normalizeEmail(client.email) && !normalizePhone(client.phone)) continue;
+            attempted += 1;
+            const result = await this.syncClientToGoogle(client);
+            if (result.synced || result.reason === 'Duplicate in Google detected') {
+                synced += 1;
+                continue;
+            }
+            break;
+        }
+        if (attempted) {
+            this.logger.log(`Pending clients -> Google: ${synced}/${attempted} synced`);
+        }
+        return { synced, pending: pending.length };
     }
 
     async googleTokenKeepAliveCron() {
