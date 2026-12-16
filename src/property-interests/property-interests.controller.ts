@@ -8,29 +8,43 @@ import {
   Delete,
   UseGuards,
   Query,
+  BadRequestException,
 } from '@nestjs/common';
 import { PropertyInterestsService } from './property-interests.service';
 import { CreatePropertyInterestDto } from './dto/create-property-interest.dto';
 import { UpdatePropertyInterestDto } from './dto/update-property-interest.dto';
-import { ReconcileRecommendationsDto } from './dto/reconcile-recommendations.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RecommendationFeedbackService } from './recommendation-feedback.service';
 
 @Controller('property-interests')
 @UseGuards(JwtAuthGuard)
 export class PropertyInterestsController {
-  constructor(private readonly service: PropertyInterestsService) {}
+  constructor(
+    private readonly service: PropertyInterestsService,
+    private readonly feedbackService: RecommendationFeedbackService,
+  ) {}
+
+  /** Calificaciones activas (like / dislike) de las recomendaciones de una propiedad. */
+  @Get('feedback')
+  getFeedback(@Query('propertyId') propertyId?: string) {
+    if (!propertyId) throw new BadRequestException('propertyId es requerido');
+    return this.feedbackService.getActiveForProperty(propertyId);
+  }
+
+  /** Deshacer una calificación (eliminado lógico: queda en el histórico). */
+  @Delete('feedback')
+  clearFeedback(
+    @Query('propertyId') propertyId?: string,
+    @Query('clientId') clientId?: string,
+  ) {
+    if (!propertyId || !clientId)
+      throw new BadRequestException('propertyId y clientId son requeridos');
+    return this.feedbackService.clear(propertyId, clientId);
+  }
 
   @Post()
   create(@Body() dto: CreatePropertyInterestDto) {
     return this.service.create(dto);
-  }
-
-  @Post('properties/:propertyId/reconcile')
-  reconcileRecommendations(
-    @Param('propertyId') propertyId: string,
-    @Body() dto: ReconcileRecommendationsDto,
-  ) {
-    return this.service.reconcileRecommendations(propertyId, dto.recommendations);
   }
 
   @Get()

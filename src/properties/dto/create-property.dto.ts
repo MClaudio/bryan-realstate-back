@@ -98,6 +98,17 @@ export class CreatePropertyDto {
   @IsOptional()
   observations?: string;
 
+  // Descripciones públicas (lo que se envía/muestra al cliente). Vacío → null.
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? null : value))
+  @IsString()
+  @IsOptional()
+  publicShortDescription?: string | null;
+
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? null : value))
+  @IsString()
+  @IsOptional()
+  publicLongDescription?: string | null;
+
   @IsEnum(PropertyStatus)
   @IsOptional()
   status?: PropertyStatus;
@@ -148,6 +159,11 @@ export class CreatePropertyDto {
   @IsBoolean()
   @IsOptional()
   isFeatured?: boolean;
+
+  /** El agente IA de clientes puede ofrecer esta propiedad (además de Pública + En venta). */
+  @IsBoolean()
+  @IsOptional()
+  botEnabled?: boolean;
 
   @IsUrl({}, { message: 'facebookUrl must be a valid URL address' })
   @IsOptional()

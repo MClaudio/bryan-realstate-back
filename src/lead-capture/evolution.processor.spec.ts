@@ -1,0 +1,153 @@
+import { WhatsappLineCode } from '@prisma/client';
+import { EvolutionProcessor } from './evolution.processor';
+
+const ADMIN_PHONE_JID = '593999000111@s.whatsapp.net';
+const CLIENT_JID = '593987654321@s.whatsapp.net';
+
+const lines = {
+  byInstance: jest.fn(async (instance: string) =>
+    instance === 'admin'
+      ? { code: WhatsappLineCode.ADMIN, isActive: true }
+      : instance === 'asesor'
+        ? { code: WhatsappLineCode.ASESOR, isActive: true }
+        : null,
+  ),
+};
+
+const guard = {
+  isActiveAdmin: jest.fn(async (phone: string) => phone === '+593999000111'),
+  isBlacklisted: jest.fn(async (phone: string) => phone === '+593911111111'),
+};
+
+const processor = () =>
+  new EvolutionProcessor(
+    {} as never,
+    { register: jest.fn() } as never,
+    lines as never,
+    guard as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+
+const msg = (over: Record<string, unknown>) =>
+  ({
+    instance: 'admin',
+    messageId: 'm1',
+    remoteJid: CLIENT_JID,
+    fromMe: false,
+    timestamp: 1_700_000_000,
+    messageType: 'conversation',
+    text: 'hola',
+    ...over,
+  }) as never;
+
+describe('EvolutionProcessor.decideRoute', () => {
+  it('ADMIN escribiendo a la línea ADMIN → Polo', async () => {
+    await expect(processor().decideRoute(msg({ remoteJid: ADMIN_PHONE_JID }))).resolves.toEqual({
+      route: 'polo',
+    });
+  });
+
+  it('cliente escribiendo a la línea ADMIN → se ignora (la línea es solo para Polo)', async () => {
+    await expect(processor().decideRoute(msg({}))).resolves.toEqual({
+      route: 'ignored',
+      reason: 'linea_solo_admin',
+    });
+  });
+
+  it('mensajes propios en la línea ADMIN hacia un cliente también se ignoran', async () => {
+    await expect(processor().decideRoute(msg({ fromMe: true }))).resolves.toMatchObject({
+      route: 'ignored',
+    });
+  });
+
+  it('ADMIN escribiendo a la línea ASESOR → flujo de cliente, nunca Polo', async () => {
+    await expect(
+      processor().decideRoute(msg({ instance: 'asesor', remoteJid: ADMIN_PHONE_JID })),
+    ).resolves.toEqual({ route: 'client' });
+  });
+
+  it('respuestas de Polo a un ADMIN se ignoran', async () => {
+    await expect(
+      processor().decideRoute(msg({ remoteJid: ADMIN_PHONE_JID, fromMe: true })),
+    ).resolves.toMatchObject({ route: 'ignored' });
+  });
+
+  it('grupos, difusiones, lista negra y líneas desconocidas se ignoran', async () => {
+    const p = processor();
+    await expect(p.decideRoute(msg({ remoteJid: '1203630@g.us' }))).resolves.toMatchObject({ route: 'ignored' });
+    await expect(p.decideRoute(msg({ remoteJid: 'status@broadcast' }))).resolves.toMatchObject({ route: 'ignored' });
+    await expect(
+      p.decideRoute(msg({ instance: 'asesor', remoteJid: '593911111111@s.whatsapp.net' })),
+    ).resolves.toMatchObject({ route: 'ignored', reason: 'lista_negra' });
+    await expect(p.decideRoute(msg({ instance: 'otra' }))).resolves.toMatchObject({ route: 'ignored' });
+  });
+
+  it('usa el teléfono real cuando el remoteJid es un LID', async () => {
+    await expect(
+      processor().decideRoute(
+        msg({ instance: 'asesor', remoteJid: '123456789@lid', phone: '+593987654321' }),
+      ),
+    ).resolves.toEqual({ route: 'client' });
+  });
+
+  it('cliente escribiendo a la línea ASESOR → flujo de cliente', async () => {
+    await expect(processor().decideRoute(msg({ instance: 'asesor' }))).resolves.toEqual({
+      route: 'client',
+    });
+  });
+});
+
+describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)', () => {
+  const sentAt = new Date('2026-11-14T20:00:00Z');
+  const build = (created: boolean) => {
+    const asesorLine = { code: WhatsappLineCode.ASESOR, isActive: true, chatwootInboxId: 1 };
+    const n8n = { enabled: true, call: jest.fn(async () => ({ ok: true, data: { chatwootConversationId: 55 } })) };
+    const prisma = { conversation: { update: jest.fn(async () => ({})) }, contactIdentity: { update: jest.fn(async () => ({})) } };
+    const core = {
+      upsertConversation: jest.fn(async () => ({ id: 'conv-1', botPaused: false })),
+      addMessage: jest.fn(async () => ({ created, message: { id: 'msg-1', externalId: 'evo:asesor:ABC', sentAt } })),
+    };
+    const processor = new EvolutionProcessor(
+      prisma as never,
+      { register: jest.fn() } as never,
+      { byInstance: jest.fn(async () => asesorLine) } as never,
+      guard as never,
+      core as never,
+      {} as never,
+      {} as never,
+      n8n as never,
+    );
+    return { processor, n8n, prisma };
+  };
+  const base = { instance: 'asesor', messageId: 'ABC', phone: '+593987654321', text: 'Hola, soy Sofía' };
+
+  it('la respuesta del bot se refleja en Chatwoot como saliente, con su id para evitar bucles', async () => {
+    const { processor, n8n, prisma } = build(true);
+    await expect(processor.registerOutbound({ ...base, senderType: 'BOT' })).resolves.toEqual({ registered: true });
+    expect(n8n.call).toHaveBeenCalledWith(
+      'bre-36-espejo-evolution',
+      expect.objectContaining({
+        action: 'mirror',
+        inboxId: 1,
+        contact: { phone: '+593987654321', name: null },
+        message: expect.objectContaining({ content: 'Hola, soy Sofía', direction: 'outgoing', externalId: 'evo:asesor:ABC' }),
+      }),
+    );
+    expect(prisma.conversation.update).toHaveBeenCalledWith(expect.objectContaining({ data: { chatwootConversationId: 55 } }));
+  });
+
+  it('lo que responde un asesor desde Chatwoot no se vuelve a reflejar (ya nació ahí)', async () => {
+    const { processor, n8n } = build(true);
+    await processor.registerOutbound({ ...base, senderType: 'AGENT' });
+    expect(n8n.call).not.toHaveBeenCalled();
+  });
+
+  it('un mensaje ya registrado (duplicado) no se refleja otra vez', async () => {
+    const { processor, n8n } = build(false);
+    await expect(processor.registerOutbound({ ...base, senderType: 'BOT' })).resolves.toEqual({ registered: false });
+    expect(n8n.call).not.toHaveBeenCalled();
+  });
+});

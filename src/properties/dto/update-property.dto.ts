@@ -30,11 +30,13 @@ export class UpdatePropertyDto {
   address?: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((o) => o.cityId !== undefined)
   @IsUUID()
   @IsNotEmpty()
   cityId?: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((o) => o.referenceSector !== undefined)
   @IsString()
   @IsNotEmpty()
   referenceSector?: string;
@@ -106,6 +108,17 @@ export class UpdatePropertyDto {
   @IsOptional()
   observations?: string;
 
+  // Descripciones públicas (lo que se envía/muestra al cliente). Vacío → null.
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? null : value))
+  @IsString()
+  @IsOptional()
+  publicShortDescription?: string | null;
+
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? null : value))
+  @IsString()
+  @IsOptional()
+  publicLongDescription?: string | null;
+
   @IsEnum(PropertyStatus)
   @IsOptional()
   status?: PropertyStatus;
@@ -159,6 +172,11 @@ export class UpdatePropertyDto {
   @IsBoolean()
   @IsOptional()
   isFeatured?: boolean;
+
+  /** El agente IA de clientes puede ofrecer esta propiedad (además de Pública + En venta). */
+  @IsBoolean()
+  @IsOptional()
+  botEnabled?: boolean;
 
   @IsUrl({}, { message: 'facebookUrl must be a valid URL address' })
   @IsOptional()

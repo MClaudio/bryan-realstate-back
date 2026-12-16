@@ -1,7 +1,6 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { PrismaService } from '../prisma/prisma.service';
+import { Injectable } from '@nestjs/common';
 import { google, people_v1 } from 'googleapis';
+import { GoogleAuthService } from '../google-auth/google-auth.service';
 import { normalizeEmail, normalizePhone } from '../sync-contacts/utils/contact-normalization';
 import { formatPhoneNumber } from '../utils/phoneFormatter';
 
@@ -13,48 +12,44 @@ export interface GoogleContactPayload {
   email?: string | null;
   phone?: string | null;
   biography?: string | null;
+  /** Todos los teléfonos/emails del contacto (el primero coincide con phone/email). */
+  phones?: string[];
+  emails?: string[];
+  /** YYYY-MM-DD (o --MM-DD si Google no tiene año). */
+  birthday?: string | null;
+  address?: string | null;
+  organization?: string | null;
 }
 
+const PERSON_FIELDS = 'names,emailAddresses,phoneNumbers,biographies,birthdays,addresses,organizations,metadata';
+
+/**
+ * Operaciones sobre Google Contacts (People API). La autenticación
+ * (OAuth, scopes, renovación de tokens) vive en GoogleAuthService.
+ */
 @Injectable()
 export class GoogleContactsService {
-  private readonly logger = new Logger(GoogleContactsService.name);
+  constructor(private readonly googleAuth: GoogleAuthService) {}
 
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly configService: ConfigService,
-  ) {}
-
+  // Delegados de sesión: los usan los endpoints /sync/google-* y el cron.
   getAuthorizationUrl(): string {
-    const client = this.createOAuthClient();
-    const scopeConfig =
-      this.configService.get<string>('GOOGLE_SCOPE') ?? 'https://www.googleapis.com/auth/contacts';
-
-    const scopes = scopeConfig
-      .split(/[\s,]+/)
-      .map((scope) => scope.trim())
-      .filter(Boolean);
-
-    return client.generateAuthUrl({
-      access_type: 'offline',
-      prompt: 'consent',
-      scope: scopes,
-    });
+    return this.googleAuth.getAuthorizationUrl();
   }
 
-  async exchangeCodeForTokens(code: string) {
-    const client = this.createOAuthClient();
-    const { tokens } = await client.getToken(code);
+  exchangeCodeForTokens(code: string) {
+    return this.googleAuth.exchangeCodeForTokens(code);
+  }
 
-    if (!tokens.access_token) {
-      throw new BadRequestException('No se pudo obtener access_token de Google');
-    }
+  getTokenStatus() {
+    return this.googleAuth.getTokenStatus();
+  }
 
-    await this.persistTokens(tokens);
+  ensureFreshToken() {
+    return this.googleAuth.ensureFreshToken();
+  }
 
-    return {
-      hasRefreshToken: Boolean(tokens.refresh_token),
-      expiresAt: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
-    };
+  disconnect() {
+    return this.googleAuth.disconnect();
   }
 
   async listAllContacts(): Promise<GoogleContactPayload[]> {
@@ -63,10 +58,10 @@ export class GoogleContactsService {
     let pageToken: string | undefined;
 
     do {
-      const response = await this.withRetry(() =>
+      const response = await this.googleAuth.withRetry(() =>
         people.people.connections.list({
           resourceName: 'people/me',
-          personFields: 'names,emailAddresses,phoneNumbers,biographies,metadata',
+          personFields: PERSON_FIELDS,
           pageSize: 1000,
           pageToken,
           sortOrder: 'FIRST_NAME_ASCENDING',
@@ -96,10 +91,10 @@ export class GoogleContactsService {
     const queries = [normalizedEmail, normalizedPhone].filter(Boolean) as string[];
 
     for (const query of queries) {
-      const response = await this.withRetry(() =>
+      const response = await this.googleAuth.withRetry(() =>
         people.people.searchContacts({
           query,
-          readMask: 'names,emailAddresses,phoneNumbers,biographies,metadata',
+          readMask: PERSON_FIELDS,
           pageSize: 30,
         }),
       );
@@ -140,7 +135,7 @@ export class GoogleContactsService {
         })()
       : null;
 
-    const created = await this.withRetry(() =>
+    const created = await this.googleAuth.withRetry(() =>
       people.people.createContact({
         requestBody: {
           names: [
@@ -167,10 +162,10 @@ export class GoogleContactsService {
     const people = await this.getPeopleClient();
 
     // Get current etag (required by People API for updates)
-    const current = await this.withRetry(() =>
+    const current = await this.googleAuth.withRetry(() =>
       people.people.get({
         resourceName: googleContactId,
-        personFields: 'names,emailAddresses,phoneNumbers,biographies,metadata',
+        personFields: PERSON_FIELDS,
       }),
     );
 
@@ -186,23 +181,40 @@ export class GoogleContactsService {
         })()
       : null;
 
-    const updated = await this.withRetry(() =>
+    const updatePersonFields = ['names', 'emailAddresses', 'phoneNumbers', 'biographies'];
+    const requestBody: people_v1.Schema$Person = {
+      etag,
+      names: [
+        {
+          givenName: firstName,
+          familyName: lastName,
+          displayName: `${firstName} ${lastName}`.trim(),
+        },
+      ],
+      emailAddresses: email ? [{ value: email }] : [],
+      phoneNumbers: phone ? [{ value: phone }] : [],
+      biographies: contact.biography ? [{ value: contact.biography, contentType: 'TEXT_PLAIN' }] : [],
+    };
+
+    // Cumpleaños y dirección solo se tocan si se envían explícitamente,
+    // para no borrarlos desde flujos que no los manejan.
+    if (contact.birthday !== undefined) {
+      const date = this.toGoogleDate(contact.birthday);
+      updatePersonFields.push('birthdays');
+      requestBody.birthdays = date ? [{ date }] : [];
+    }
+    if (contact.address !== undefined) {
+      updatePersonFields.push('addresses');
+      requestBody.addresses = contact.address?.trim()
+        ? [{ formattedValue: contact.address.trim(), streetAddress: contact.address.trim() }]
+        : [];
+    }
+
+    const updated = await this.googleAuth.withRetry(() =>
       people.people.updateContact({
         resourceName: googleContactId,
-        updatePersonFields: 'names,emailAddresses,phoneNumbers,biographies',
-        requestBody: {
-          etag,
-          names: [
-            {
-              givenName: firstName,
-              familyName: lastName,
-              displayName: `${firstName} ${lastName}`.trim(),
-            },
-          ],
-          emailAddresses: email ? [{ value: email }] : [],
-          phoneNumbers: phone ? [{ value: phone }] : [],
-          biographies: contact.biography ? [{ value: contact.biography, contentType: 'TEXT_PLAIN' }] : [],
-        },
+        updatePersonFields: updatePersonFields.join(','),
+        requestBody,
       }),
     );
 
@@ -210,95 +222,8 @@ export class GoogleContactsService {
   }
 
   private async getPeopleClient() {
-    const oauthClient = await this.getAuthorizedClient();
+    const oauthClient = await this.googleAuth.getAuthorizedClient();
     return google.people({ version: 'v1', auth: oauthClient });
-  }
-
-  private createOAuthClient(): InstanceType<typeof google.auth.OAuth2> {
-    const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
-    const clientSecret = this.configService.get<string>('GOOGLE_CLIENT_SECRET');
-    const redirectUri = this.configService.get<string>('GOOGLE_REDIRECT_URI');
-
-    if (!clientId || !clientSecret || !redirectUri) {
-      throw new BadRequestException(
-        'Faltan GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET o GOOGLE_REDIRECT_URI en variables de entorno',
-      );
-    }
-
-    return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
-  }
-
-  private async getAuthorizedClient(): Promise<InstanceType<typeof google.auth.OAuth2>> {
-    const oauthClient = this.createOAuthClient();
-    const token = await this.prisma.googleAuthToken.findUnique({
-      where: { provider: 'google' },
-    });
-
-    if (!token) {
-      throw new BadRequestException('Google no está conectado. Autoriza la aplicación primero.');
-    }
-
-    oauthClient.setCredentials({
-      access_token: token.accessToken,
-      refresh_token: token.refreshToken ?? undefined,
-      expiry_date: token.expiryDate ? token.expiryDate.getTime() : undefined,
-      token_type: token.tokenType ?? undefined,
-      scope: token.scope ?? undefined,
-    });
-
-    oauthClient.on('tokens', (tokens) => {
-      void this.persistTokens(tokens).catch((error: unknown) => {
-        this.logger.error('No se pudieron persistir tokens renovados de Google', error as Error);
-      });
-    });
-
-    const isExpired = token.expiryDate ? token.expiryDate.getTime() <= Date.now() : false;
-    if (isExpired && token.refreshToken) {
-      try {
-        const { credentials } = await oauthClient.refreshAccessToken();
-        await this.persistTokens(credentials);
-        oauthClient.setCredentials(credentials);
-      } catch (error) {
-        if (await this.handleInvalidGrantError(error)) {
-          throw new BadRequestException(
-            'La autorización de Google expiró o fue revocada. Vuelve a conectar Google Contacts.',
-          );
-        }
-        throw error;
-      }
-    }
-
-    return oauthClient;
-  }
-
-  private async persistTokens(tokens: InstanceType<typeof google.auth.OAuth2>['credentials']) {
-    const existing = await this.prisma.googleAuthToken.findUnique({
-      where: { provider: 'google' },
-    });
-
-    const accessToken = tokens.access_token ?? existing?.accessToken;
-    if (!accessToken) {
-      throw new BadRequestException('No se pudo persistir token de Google sin access_token');
-    }
-
-    await this.prisma.googleAuthToken.upsert({
-      where: { provider: 'google' },
-      create: {
-        provider: 'google',
-        accessToken,
-        refreshToken: tokens.refresh_token ?? null,
-        tokenType: tokens.token_type ?? null,
-        scope: tokens.scope ?? null,
-        expiryDate: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
-      },
-      update: {
-        accessToken,
-        refreshToken: tokens.refresh_token ?? existing?.refreshToken ?? null,
-        tokenType: tokens.token_type ?? existing?.tokenType ?? null,
-        scope: tokens.scope ?? existing?.scope ?? null,
-        expiryDate: tokens.expiry_date ? new Date(tokens.expiry_date) : existing?.expiryDate ?? null,
-      },
-    });
   }
 
   private mapPerson(person: people_v1.Schema$Person): GoogleContactPayload {
@@ -306,7 +231,15 @@ export class GoogleContactsService {
     const lastName = person.names?.[0]?.familyName ?? null;
     const fullName =
       person.names?.[0]?.displayName ?? (`${firstName ?? ''} ${lastName ?? ''}`.trim() || null);
-    const rawPhone = person.phoneNumbers?.[0]?.value?.trim() || null;
+    const phones = (person.phoneNumbers ?? [])
+      .map((item) => item.value?.trim())
+      .filter((value): value is string => Boolean(value));
+    const emails = (person.emailAddresses ?? [])
+      .map((item) => normalizeEmail(item.value ?? null))
+      .filter((value): value is string => Boolean(value));
+    const rawPhone = phones[0] ?? null;
+    const birthdayDate = person.birthdays?.find((b) => b.date)?.date;
+    const address = person.addresses?.[0];
 
     return {
       googleContactId: person.resourceName ?? null,
@@ -318,62 +251,30 @@ export class GoogleContactsService {
       // so cron can apply formatPhoneNumber consistently without losing country info.
       phone: rawPhone,
       biography: person.biographies?.[0]?.value?.trim() || null,
+      phones,
+      emails,
+      birthday: birthdayDate ? this.fromGoogleDate(birthdayDate) : person.birthdays?.[0]?.text?.trim() || null,
+      address:
+        address?.formattedValue?.trim() ||
+        [address?.streetAddress, address?.city, address?.region, address?.country]
+          .filter(Boolean)
+          .join(', ') ||
+        null,
+      organization:
+        [person.organizations?.[0]?.name, person.organizations?.[0]?.title].filter(Boolean).join(' - ') || null,
     };
   }
 
-  private async withRetry<T>(callback: () => Promise<T>, maxAttempts = 3): Promise<T> {
-    let currentError: unknown;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      try {
-        return await callback();
-      } catch (error) {
-        currentError = error;
-
-        if (await this.handleInvalidGrantError(error)) {
-          throw new BadRequestException(
-            'La autorización de Google expiró o fue revocada. Vuelve a conectar Google Contacts.',
-          );
-        }
-
-        const status =
-          (error as { code?: number })?.code ??
-          (error as { response?: { status?: number } })?.response?.status;
-
-        const shouldRetry = status === 429 || status === 500 || status === 502 || status === 503;
-        if (!shouldRetry || attempt === maxAttempts) {
-          throw error;
-        }
-
-        const backoffMs = 250 * 2 ** (attempt - 1);
-        await new Promise((resolve) => setTimeout(resolve, backoffMs));
-      }
-    }
-
-    throw currentError;
+  private fromGoogleDate(date: people_v1.Schema$Date): string | null {
+    if (!date.month || !date.day) return null;
+    const mm = String(date.month).padStart(2, '0');
+    const dd = String(date.day).padStart(2, '0');
+    return date.year ? `${date.year}-${mm}-${dd}` : `--${mm}-${dd}`;
   }
 
-  private async handleInvalidGrantError(error: unknown): Promise<boolean> {
-    const gaxiosError = error as {
-      message?: string;
-      response?: { data?: { error?: string; error_description?: string } };
-    };
-
-    const message = gaxiosError.message?.toLowerCase() ?? '';
-    const responseError = gaxiosError.response?.data?.error?.toLowerCase() ?? '';
-    const responseDescription = gaxiosError.response?.data?.error_description?.toLowerCase() ?? '';
-
-    const isInvalidGrant =
-      message.includes('invalid_grant') ||
-      responseError === 'invalid_grant' ||
-      responseDescription.includes('invalid_grant');
-
-    if (!isInvalidGrant) {
-      return false;
-    }
-
-    this.logger.warn('Google OAuth devolvió invalid_grant. Se limpiará el token local para requerir reconexión.');
-    await this.prisma.googleAuthToken.deleteMany({ where: { provider: 'google' } });
-    return true;
+  private toGoogleDate(value?: string | null): people_v1.Schema$Date | null {
+    const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
   }
 }

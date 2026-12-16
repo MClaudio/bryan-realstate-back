@@ -1,15 +1,22 @@
-name: Build and Push Backend (test branch)
+name: Build and Deploy Backend (test)
 
 on:
   push:
     branches:
       - test
+  workflow_dispatch:
+
+# Un solo despliegue de test a la vez; si llega un push nuevo, cancela el anterior.
+concurrency:
+  group: deploy-backend-test
+  cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
+  TEST_URL: https://bryan-test.ecuadev.com
 
 jobs:
-  build-and-push:
+  build-and-deploy:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -32,6 +39,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # La imagen es la misma que en producción; lo que cambia es el .env que
+      # EasyPanel monta en /app/.env del servicio bryan-backend-test (BD, FRONT_URL, etc.).
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
@@ -40,39 +49,54 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test-${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=backend-test
+          cache-to: type=gha,mode=max,scope=backend-test
 
-      - name: Trigger EasyPanel test deployment (optional)
+      - name: Trigger Dokploy test deployment (optional)
         env:
-          TEST_WEBHOOK: ${{ secrets.EASYPANEL_DEPLOY_BACKEND_TEST_WEBHOOK }}
+          DEPLOY_WEBHOOK: ${{ secrets.EASYPANEL_DEPLOY_BACKEND_TEST_WEBHOOK }}
         run: |
-          if [ -z "$TEST_WEBHOOK" ]; then
+          if [ -z "$DEPLOY_WEBHOOK" ]; then
             echo "EASYPANEL_DEPLOY_BACKEND_TEST_WEBHOOK no está configurado, se omite este paso."
             exit 0
           fi
-          echo "Triggering EasyPanel TEST backend deployment (pull image only, no build)..."
-          response=$(curl -s -w "%{http_code}" -X POST "$TEST_WEBHOOK")
-          http_code="${response: -3}"
+          echo "Triggering Dokploy TEST backend deployment (pull image only, no build)..."
+          body_file=$(mktemp)
+          http_code=$(curl -s -o "$body_file" -D "$body_file.headers" -w "%{http_code}" -X POST "$DEPLOY_WEBHOOK")
           if [ "$http_code" = "200" ] || [ "$http_code" = "201" ] || [ "$http_code" = "204" ]; then
             echo "Deployment webhook triggered successfully (HTTP $http_code)"
           else
             echo "Deployment webhook failed (HTTP $http_code)"
-            echo "Response: ${response%???}"
+            if grep -qi '^cf-mitigated: challenge' "$body_file.headers"; then
+              echo "::error::Cloudflare respondió con un challenge (bot protection) al runner de GitHub. Revisa el DNS del host del webhook de test (DNS only) o una regla de WAF para /api/deploy/*."
+            fi
+            head -c 300 "$body_file"; echo
             exit 1
           fi
+
+      # El backend no tiene dominio propio: se llega a través del nginx del frontend
+      # de test (/api -> bryan-backend-test). 502/503/504 = el backend no responde.
+      # Solo avisa: el contenedor corre "prisma migrate deploy" antes de arrancar.
+      - name: Verify backend is reachable
+        run: |
+          sleep 20
+          for i in $(seq 1 18); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$TEST_URL/api/" || echo 000)
+            case "$code" in
+              000|502|503|504) echo "Intento $i/18: backend de test aún no responde (HTTP $code)..." ;;
+              *) echo "Backend de test responde en $TEST_URL/api/ (HTTP $code)"; exit 0 ;;
+            esac
+            sleep 10
+          done
+          echo "::warning::El backend de test no respondió en $TEST_URL/api/. Revisa los logs de bryan-backend-test en EasyPanel (migraciones, .env)."
 
       - name: Deployment summary
         run: |
           echo "Test image built and pushed:"
           echo "  ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test"
           echo "  ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test-${{ github.sha }}"
+          echo "URL:     ${{ env.TEST_URL }} (vía nginx del frontend de test)"
           echo "Branch:  ${{ github.ref_name }}"
           echo "Commit:  ${{ github.sha }}"
           echo "Author:  ${{ github.actor }}"
           echo "Time:    $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
-          echo ""
-          echo "Este workflow NO toca el servicio de producción (main)."
-          echo "Para probar en EasyPanel: crea un servicio aparte (p.ej. 'bryan-backend-test')"
-          echo "con Source = Docker Image apuntando a la tag :test, o configura el secret"
-          echo "EASYPANEL_DEPLOY_BACKEND_TEST_WEBHOOK si ya tienes ese servicio con webhook."

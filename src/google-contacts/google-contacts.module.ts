@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
 import { GoogleContactsService } from './google-contacts.service';
-import { PrismaModule } from '../prisma/prisma.module';
+import { GoogleAuthModule } from '../google-auth/google-auth.module';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [GoogleAuthModule],
   providers: [GoogleContactsService],
   exports: [GoogleContactsService],
 })
