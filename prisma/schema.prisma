@@ -1296,3 +1296,20 @@ model PropertyAlert {
   @@index([batchId])
   @@map("property_alerts")
 }
+
+/// Saldo de OpenAI anotado a mano por un administrador (OpenAI no lo expone por API).
+/// Cada anotación es una fila nueva; la más reciente es la vigente.
+model OpenAiBalanceCheckpoint {
+  id             String    @id @default(uuid()) @db.Uuid
+  balanceUsd     Decimal   @map("balance_usd") @db.Decimal(12, 2)
+  /// Gasto que ya llevaba el día (UTC) de la anotación; no se vuelve a restar.
+  dayBaselineUsd Decimal   @map("day_baseline_usd") @db.Decimal(18, 8)
+  recordedAt     DateTime  @default(now()) @map("recorded_at")
+  recordedById   String?   @map("recorded_by_id") @db.Uuid
+  /// Último gasto sincronizado desde la anotación, para mostrarlo si OpenAI no responde.
+  lastSpentUsd   Decimal?  @map("last_spent_usd") @db.Decimal(18, 8)
+  lastSyncedAt   DateTime? @map("last_synced_at")
+
+  @@index([recordedAt])
+  @@map("openai_balance_checkpoints")
+}
