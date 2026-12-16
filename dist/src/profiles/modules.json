@@ -1,0 +1,206 @@
+[
+    {
+        "key": "dashboard",
+        "label": "Dashboard",
+        "path": "/admin/dashboard",
+        "icon": "LayoutDashboard",
+        "inMenu": true,
+        "order": 1,
+        "actions": [
+            "access"
+        ]
+    },
+    {
+        "key": "users",
+        "label": "Usuarios",
+        "path": "/admin/usuarios",
+        "icon": "Users",
+        "inMenu": true,
+        "order": 2,
+        "group": "admin",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete"
+        ]
+    },
+    {
+        "key": "profiles",
+        "label": "Perfiles",
+        "path": "/admin/perfiles",
+        "icon": "ShieldCheck",
+        "inMenu": true,
+        "order": 3,
+        "group": "admin",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete"
+        ]
+    },
+    {
+        "key": "clients",
+        "label": "Clientes",
+        "path": "/admin/clientes",
+        "icon": "UserCheck",
+        "inMenu": true,
+        "order": 4,
+        "group": "crm",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete",
+            "view"
+        ]
+    },
+    {
+        "key": "leads",
+        "label": "Leads",
+        "path": "/admin/leads",
+        "icon": "Magnet",
+        "inMenu": true,
+        "order": 5,
+        "group": "crm",
+        "actions": [
+            "access",
+            "edit",
+            "delete",
+            "view",
+            "download"
+        ]
+    },
+    {
+        "key": "appointments",
+        "label": "Citas",
+        "path": "/admin/citas",
+        "icon": "CalendarCheck",
+        "inMenu": true,
+        "order": 6,
+        "group": "crm",
+        "actions": [
+            "access",
+            "edit",
+            "delete"
+        ]
+    },
+    {
+        "key": "properties",
+        "label": "Propiedades",
+        "path": "/admin/propiedades/gestion",
+        "icon": "Building2",
+        "inMenu": true,
+        "order": 7,
+        "group": "inventory",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete",
+            "view",
+            "print",
+            "notify"
+        ]
+    },
+    {
+        "key": "social_posts",
+        "label": "Publicaciones",
+        "path": "/admin/publicaciones",
+        "icon": "Megaphone",
+        "inMenu": true,
+        "order": 8,
+        "group": "marketing",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete"
+        ]
+    },
+    {
+        "key": "lead_reports",
+        "label": "Captación",
+        "path": "/admin/captacion",
+        "icon": "BarChart3",
+        "inMenu": true,
+        "order": 9,
+        "group": "marketing",
+        "actions": [
+            "access"
+        ]
+    },
+    {
+        "key": "processes",
+        "label": "Procesos",
+        "path": "/admin/procesos",
+        "icon": "Workflow",
+        "inMenu": true,
+        "order": 10,
+        "group": "inventory",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete",
+            "view"
+        ]
+    },
+    {
+        "key": "files",
+        "label": "Archivos",
+        "path": "/admin/archivos",
+        "icon": "FolderOpen",
+        "inMenu": true,
+        "order": 11,
+        "group": "inventory",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete",
+            "view",
+            "download"
+        ]
+    },
+    {
+        "key": "blacklist",
+        "label": "Lista Negra",
+        "path": "/admin/lista-negra",
+        "icon": "ShieldX",
+        "inMenu": true,
+        "order": 12,
+        "group": "admin",
+        "actions": [
+            "access",
+            "create",
+            "edit",
+            "delete"
+        ]
+    },
+    {
+        "key": "configuration",
+        "label": "Configuración",
+        "path": "/admin/configuracion",
+        "icon": "Settings",
+        "inMenu": true,
+        "order": 13,
+        "group": "admin",
+        "actions": [
+            "access",
+            "edit"
+        ]
+    },
+    {
+        "key": "notifications",
+        "label": "Notificaciones",
+        "path": "/admin/notificaciones",
+        "icon": "Bell",
+        "inMenu": false,
+        "order": 14,
+        "actions": [
+            "access"
+        ]
+    }
+]

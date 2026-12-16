@@ -1,0 +1,10 @@
+export declare const stripAccents: (value: string) => string;
+export declare const toWords: (value: string) => string[];
+export declare const toNumbers: (value: string) => string[];
+export declare const asText: (value: unknown) => string | null;
+export declare const asMultilineText: (value: unknown) => string | null;
+export declare const stripEmojis: (value: string) => string;
+export declare const toSingleParagraph: (value: string) => string;
+export declare const stripTrailingCallToAction: (value: string) => string;
+export declare const numericVariants: (value: number) => string[];
+export declare const isKnownNumber: (candidate: string, known: Set<string>) => boolean;

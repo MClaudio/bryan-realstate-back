@@ -1,0 +1,45 @@
+import { OnModuleInit } from '@nestjs/common';
+import { IntegrationEvent } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { N8nClientService } from '../integrations/n8n/n8n-client.service';
+import { InboundQueueService } from '../internal/inbound-queue.service';
+import { AlertRepliesService } from './alert-replies.service';
+import { CaptureCoreService } from './capture-core.service';
+import { ClientFlowService } from './client-flow.service';
+import { ContactGuardService } from './contact-guard.service';
+import { KeywordMatcherService } from './keyword-matcher.service';
+import { OutreachRepliesService } from './outreach-replies.service';
+import { WhatsappLinesService } from './whatsapp-lines.service';
+export declare function chatwootBotPaused(input: {
+    labelPresent: boolean;
+    labelSeen: boolean;
+    status: string | undefined;
+    current: boolean;
+    humanReplied: boolean;
+}): boolean;
+export declare class ChatwootProcessor implements OnModuleInit {
+    private readonly prisma;
+    private readonly queue;
+    private readonly lines;
+    private readonly guard;
+    private readonly core;
+    private readonly matcher;
+    private readonly clientFlow;
+    private readonly n8n;
+    private readonly alertReplies;
+    private readonly outreachReplies;
+    private readonly logger;
+    constructor(prisma: PrismaService, queue: InboundQueueService, lines: WhatsappLinesService, guard: ContactGuardService, core: CaptureCoreService, matcher: KeywordMatcherService, clientFlow: ClientFlowService, n8n: N8nClientService, alertReplies: AlertRepliesService, outreachReplies: OutreachRepliesService);
+    onModuleInit(): void;
+    handle(event: IntegrationEvent): Promise<void | 'IGNORED'>;
+    private channelOf;
+    private identityFor;
+    private webContactData;
+    private handleMessage;
+    private isPausedByState;
+    private handleConversationChange;
+    private handleMirrorInbox;
+    private toDate;
+    private attachmentLabel;
+    private channelLabel;
+}

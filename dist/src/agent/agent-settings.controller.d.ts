@@ -1,0 +1,150 @@
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { CompanyFaqDto, UpdateAgentSettingsDto, UpdateCompanyFaqDto } from './dto/agent-settings.dto';
+export declare class AgentSettingsController {
+    private readonly prisma;
+    constructor(prisma: PrismaService);
+    private settingsRow;
+    get(): Promise<{
+        settings: {
+            id: string;
+            botEnabled: boolean;
+            aiModel: string;
+            companyWaNumber: string | null;
+            adminNotifyPhone: string | null;
+            visitHours: Prisma.JsonValue | null;
+            visitDurationMin: number;
+            visitMarginMin: number;
+            minNoticeHours: number;
+            maxVisitsPerDay: number | null;
+            nonWorkingDays: Date[];
+            personaName: string;
+            personaStyle: string | null;
+            useTuDefault: boolean;
+            maxEmojisPerMessage: number;
+            defaultDmTemplate: string | null;
+            publicReplyVariants: string[];
+            tiktokReplyVariants: string[];
+            guideMessages: Prisma.JsonValue | null;
+            styleExamples: string[];
+            privacyNoticeUrl: string | null;
+            chatwootBaseUrl: string | null;
+            chatwootAccountId: number | null;
+            commentWindowDays: number;
+            alertsAuto: boolean;
+            alertsMinLevel: import("@prisma/client").$Enums.MatchLevel;
+            alertsSendHours: Prisma.JsonValue | null;
+            alertsTemplateName: string | null;
+            remindersEnabled: boolean;
+            reminder24h: boolean;
+            reminder2h: boolean;
+            reminderTemplateName: string | null;
+            followupsEnabled: boolean;
+            followupAfterDays: number;
+            followupMax: number;
+            followupTemplateName: string | null;
+            createdAt: Date;
+            updatedAt: Date;
+        };
+        faq: {
+            id: string;
+            createdAt: Date;
+            updatedAt: Date;
+            isActive: boolean;
+            updatedById: string | null;
+            sortOrder: number;
+            topic: string;
+            question: string;
+            answer: string;
+        }[];
+    }>;
+    update(dto: UpdateAgentSettingsDto): Promise<{
+        id: string;
+        botEnabled: boolean;
+        aiModel: string;
+        companyWaNumber: string | null;
+        adminNotifyPhone: string | null;
+        visitHours: Prisma.JsonValue | null;
+        visitDurationMin: number;
+        visitMarginMin: number;
+        minNoticeHours: number;
+        maxVisitsPerDay: number | null;
+        nonWorkingDays: Date[];
+        personaName: string;
+        personaStyle: string | null;
+        useTuDefault: boolean;
+        maxEmojisPerMessage: number;
+        defaultDmTemplate: string | null;
+        publicReplyVariants: string[];
+        tiktokReplyVariants: string[];
+        guideMessages: Prisma.JsonValue | null;
+        styleExamples: string[];
+        privacyNoticeUrl: string | null;
+        chatwootBaseUrl: string | null;
+        chatwootAccountId: number | null;
+        commentWindowDays: number;
+        alertsAuto: boolean;
+        alertsMinLevel: import("@prisma/client").$Enums.MatchLevel;
+        alertsSendHours: Prisma.JsonValue | null;
+        alertsTemplateName: string | null;
+        remindersEnabled: boolean;
+        reminder24h: boolean;
+        reminder2h: boolean;
+        reminderTemplateName: string | null;
+        followupsEnabled: boolean;
+        followupAfterDays: number;
+        followupMax: number;
+        followupTemplateName: string | null;
+        createdAt: Date;
+        updatedAt: Date;
+    }>;
+    createFaq(req: {
+        user: {
+            userId: string;
+        };
+    }, dto: CompanyFaqDto): Prisma.Prisma__CompanyFaqClient<{
+        id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        isActive: boolean;
+        updatedById: string | null;
+        sortOrder: number;
+        topic: string;
+        question: string;
+        answer: string;
+    }, never, import("@prisma/client/runtime/client").DefaultArgs, Prisma.PrismaClientOptions>;
+    updateFaq(req: {
+        user: {
+            userId: string;
+        };
+    }, id: string, dto: UpdateCompanyFaqDto): Promise<{
+        id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        isActive: boolean;
+        updatedById: string | null;
+        sortOrder: number;
+        topic: string;
+        question: string;
+        answer: string;
+    }>;
+    deleteFaq(id: string): Promise<{
+        ok: boolean;
+    }>;
+    audit(all?: string): Prisma.PrismaPromise<{
+        id: string;
+        model: string | null;
+        latencyMs: number | null;
+        createdAt: Date;
+        conversationId: string | null;
+        leadId: string | null;
+        originalReply: string | null;
+        finalReply: string | null;
+        auditor: Prisma.JsonValue | null;
+        violations: string[];
+        messageId: string | null;
+        toolsUsed: Prisma.JsonValue | null;
+        validation: import("@prisma/client").$Enums.AiReplyValidation;
+        fallbackUsed: boolean;
+    }[]>;
+}
