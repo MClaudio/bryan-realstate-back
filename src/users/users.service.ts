@@ -78,11 +78,13 @@ export class UsersService {
 
   /** Usuarios activos con solo id y nombre; sirve para seleccionar asesor sin exponer datos de Usuarios. */
   async findAdvisors() {
-    return this.prisma.user.findMany({
+    const users = await this.prisma.user.findMany({
       where: { isActive: true },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, phone: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
     });
+    // hasWhatsapp: si recibirá los avisos de citas por WhatsApp (sin exponer el número).
+    return users.map(({ phone, ...u }) => ({ ...u, hasWhatsapp: !!phone?.replace(/\D/g, '') }));
   }
 
   async findOne(id: string) {

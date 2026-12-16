@@ -140,7 +140,7 @@ jobs:
 
 ### Workflow paralelo para una rama de test
 
-Se puede duplicar el workflow apuntando a otra rama (`test`) y otro tag de imagen (`:test`), sin tocar el deploy de producción — útil para validar cambios de Dockerfile/CI sin arriesgar el servicio real. Ver `.github/workflows/deploy-backend-test.yml` en este repo como referencia; el webhook de EasyPanel en ese caso es opcional (el script lo omite si el secret no está configurado).
+Se puede duplicar el workflow apuntando a otra rama (`test`) y otro tag de imagen (`:test`), sin tocar el deploy de producción — útil para validar cambios de Dockerfile/CI sin arriesgar el servicio real. Ver `.github/workflows/deploy-backend-test.yml` en este repo. La configuración completa del entorno de test (servicios, `.env`, secrets, `bryan-test.ecuadev.com`) está en [entorno-test.md](entorno-test.md).
 
 ## 3. Configuración manual en EasyPanel (una sola vez por servicio)
 

@@ -40,6 +40,8 @@ export class RecommendationsQueueService
   private readonly logger = new Logger(RecommendationsQueueService.name);
   private queue!: Queue<RecommendationJob>;
   private worker!: Worker<RecommendationJob>;
+  /** Ganchos que corren después de recalcular una propiedad (p. ej. aviso automático a interesados). */
+  private readonly propertyHooks: ((propertyId: string) => Promise<void>)[] = [];
 
   constructor(
     private readonly configService: ConfigService,
@@ -77,6 +79,10 @@ export class RecommendationsQueueService
   async onModuleDestroy(): Promise<void> {
     await this.worker?.close();
     await this.queue?.close();
+  }
+
+  registerPropertyHook(hook: (propertyId: string) => Promise<void>): void {
+    this.propertyHooks.push(hook);
   }
 
   /** El cliente cambió su interés (o se creó). */
@@ -145,6 +151,13 @@ export class RecommendationsQueueService
       data.trigger,
       data.userId ?? null,
     );
+    for (const hook of this.propertyHooks) {
+      await hook(data.propertyId).catch((error: unknown) =>
+        this.logger.warn(
+          `Gancho de propiedad ${data.propertyId} falló: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+    }
   }
 
   private getRedisConnection(): RedisOptions {

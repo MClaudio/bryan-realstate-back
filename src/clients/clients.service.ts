@@ -19,6 +19,7 @@ import {
 } from '../utils/phoneFormatter';
 import { normalizeNamePair } from '../sync-contacts/utils/contact-normalization';
 import { RecommendationsQueueService } from '../recommendations/recommendations-queue.service';
+import { phoneTail } from '../lead-capture/utils/phone';
 
 @Injectable()
 export class ClientsService {
@@ -51,6 +52,29 @@ export class ClientsService {
     return contact;
   }
 
+  /**
+   * El teléfono identifica al cliente: no puede repetirse. Compara por los últimos 9 dígitos
+   * (igual que leads y Google Contacts) para no aceptar el mismo número en formatos distintos.
+   * Los clientes creados antes de esta regla no se tocan.
+   */
+  private async assertPhoneAvailable(formattedPhone: string, excludeId?: string) {
+    const existing = await this.prisma.client.findFirst({
+      where: {
+        phone: { endsWith: phoneTail(formattedPhone) },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+      select: { id: true, firstName: true, lastName: true },
+    });
+
+    if (existing) {
+      throw new ConflictException({
+        code: 'PHONE_EXISTS',
+        message: `Ya existe un cliente con el teléfono ${formattedPhone}`,
+        clientId: existing.id,
+      });
+    }
+  }
+
   async create(createClientDto: CreateClientDto) {
     if (createClientDto.email) {
       const existingClient = await this.prisma.client.findFirst({
@@ -77,6 +101,8 @@ export class ClientsService {
     const { formatted: formattedPhone } = formatPhoneNumber(
       createClientDto.phone,
     );
+
+    await this.assertPhoneAvailable(formattedPhone);
 
     const { password, ...clientData } = createClientDto;
     let passwordHash = undefined;
@@ -232,12 +258,22 @@ export class ClientsService {
       }
 
       const { formatted: formattedPhone } = formatPhoneNumber(updateData.phone);
+      if (formattedPhone !== client.phone) {
+        await this.assertPhoneAvailable(formattedPhone, id);
+      }
       data.phone = formattedPhone;
     }
 
     if (password) {
       const salt = await bcrypt.genSalt();
       data.password = await bcrypt.hash(password, salt);
+    }
+
+    // Preferencia de avisos marcada a mano por el asesor (queda la fecha y el origen).
+    if (updateData.alertsPreference !== undefined && updateData.alertsPreference !== client.alertsPreference) {
+      data.alertsPreferenceAt = new Date();
+      data.alertsPreferenceSource = 'asesor';
+      data.alertsPreferenceEvidence = Prisma.DbNull;
     }
 
     const updatedClient = await this.prisma.client.update({

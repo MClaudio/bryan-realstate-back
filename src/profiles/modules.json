@@ -17,6 +17,7 @@
     "icon": "Users",
     "inMenu": true,
     "order": 2,
+    "group": "admin",
     "actions": [
       "access",
       "create",
@@ -31,6 +32,7 @@
     "icon": "ShieldCheck",
     "inMenu": true,
     "order": 3,
+    "group": "admin",
     "actions": [
       "access",
       "create",
@@ -45,6 +47,7 @@
     "icon": "UserCheck",
     "inMenu": true,
     "order": 4,
+    "group": "crm",
     "actions": [
       "access",
       "create",
@@ -54,19 +57,78 @@
     ]
   },
   {
+    "key": "leads",
+    "label": "Leads",
+    "path": "/admin/leads",
+    "icon": "Magnet",
+    "inMenu": true,
+    "order": 5,
+    "group": "crm",
+    "actions": [
+      "access",
+      "edit",
+      "delete",
+      "view",
+      "download"
+    ]
+  },
+  {
+    "key": "appointments",
+    "label": "Citas",
+    "path": "/admin/citas",
+    "icon": "CalendarCheck",
+    "inMenu": true,
+    "order": 6,
+    "group": "crm",
+    "actions": [
+      "access",
+      "edit",
+      "delete"
+    ]
+  },
+  {
     "key": "properties",
     "label": "Propiedades",
     "path": "/admin/propiedades/gestion",
     "icon": "Building2",
     "inMenu": true,
-    "order": 5,
+    "order": 7,
+    "group": "inventory",
     "actions": [
       "access",
       "create",
       "edit",
       "delete",
       "view",
-      "print"
+      "print",
+      "notify"
+    ]
+  },
+  {
+    "key": "social_posts",
+    "label": "Publicaciones",
+    "path": "/admin/publicaciones",
+    "icon": "Megaphone",
+    "inMenu": true,
+    "order": 8,
+    "group": "marketing",
+    "actions": [
+      "access",
+      "create",
+      "edit",
+      "delete"
+    ]
+  },
+  {
+    "key": "lead_reports",
+    "label": "Captación",
+    "path": "/admin/captacion",
+    "icon": "BarChart3",
+    "inMenu": true,
+    "order": 9,
+    "group": "marketing",
+    "actions": [
+      "access"
     ]
   },
   {
@@ -75,7 +137,8 @@
     "path": "/admin/procesos",
     "icon": "Workflow",
     "inMenu": true,
-    "order": 6,
+    "order": 10,
+    "group": "inventory",
     "actions": [
       "access",
       "create",
@@ -90,7 +153,8 @@
     "path": "/admin/archivos",
     "icon": "FolderOpen",
     "inMenu": true,
-    "order": 7,
+    "order": 11,
+    "group": "inventory",
     "actions": [
       "access",
       "create",
@@ -106,7 +170,8 @@
     "path": "/admin/lista-negra",
     "icon": "ShieldX",
     "inMenu": true,
-    "order": 8,
+    "order": 12,
+    "group": "admin",
     "actions": [
       "access",
       "create",
@@ -120,7 +185,8 @@
     "path": "/admin/configuracion",
     "icon": "Settings",
     "inMenu": true,
-    "order": 9,
+    "order": 13,
+    "group": "admin",
     "actions": [
       "access",
       "edit"
@@ -132,7 +198,7 @@
     "path": "/admin/notificaciones",
     "icon": "Bell",
     "inMenu": false,
-    "order": 10,
+    "order": 14,
     "actions": [
       "access"
     ]
