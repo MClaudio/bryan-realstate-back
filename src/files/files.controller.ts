@@ -8,6 +8,7 @@ import * as multer from 'multer';
 import * as path from 'path';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
+import { UPLOAD_REJECTED_MESSAGE, uploadTypeOf } from './upload-policy';
 
 const DEFAULT_MAX_FILE_SIZE_MB = 10;
 const getMaxFileSizeBytes = (): number => {
@@ -26,10 +27,11 @@ export class FilesController {
   constructor(private readonly filesService: FilesService) { }
 
   /**
-   * PUBLIC (sin JWT) endpoint para diagnosticar config S3 en producción.
-   * NO expone secretos; solo presencia, bucket, región, modo storage.
-   * Usage: curl https://api.tudominio.com/api/files/s3-diag
+   * Diagnóstico de la configuración S3. Requiere sesión y acceso a Configuración
+   * (revela bucket, región y rutas del servidor). No expone secretos.
    */
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermission('configuration', 'access')
   @Get('s3-diag')
   s3Diag() {
     try {
@@ -45,6 +47,9 @@ export class FilesController {
   }
 
   @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermission('files', 'create', {
+    orAny: [['properties', 'create'], ['properties', 'edit'], ['configuration', 'edit'], ['processes', 'create'], ['processes', 'edit']],
+  })
   @Post('upload')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -55,6 +60,10 @@ export class FilesController {
         cb(null, `${uuidv4()}.${ext}`);
       },
     }),
+      fileFilter: (_req, file, cb) => {
+        if (!uploadTypeOf(file.originalname)) return cb(new BadRequestException(UPLOAD_REJECTED_MESSAGE), false);
+        cb(null, true);
+      },
       limits: {
         fileSize: getMaxFileSizeBytes(),
         fields: 10,
@@ -87,12 +96,14 @@ export class FilesController {
 
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @Get(':id')
+  @RequirePermission('files', 'access', { orAny: [['properties', 'access'], ['processes', 'access'], ['configuration', 'access']] })
   findOne(@Param('id') id: string) {
     return this.filesService.findOne(id);
   }
 
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @Get(':id/url')
+  @RequirePermission('files', 'access', { orAny: [['properties', 'access'], ['processes', 'access'], ['configuration', 'access']] })
   getUrl(@Param('id') id: string, @Req() req: any) {
     return this.filesService.getUrl(id, req);
   }

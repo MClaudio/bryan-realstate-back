@@ -5,7 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PropertyStatus, FileType, Prisma } from '@prisma/client';
 import { RecommendationsQueueService } from '../recommendations/recommendations-queue.service';
 import { FilesService } from '../files/files.service';
-import { propertyInclude } from './property-include';
+import { propertyInclude, publicPropertySelect } from './property-include';
+import { fetchMapsUrl } from './maps-url';
 import { newSaleProcessCreate } from '../sale-processes/sale-process.rules';
 import { PropertyDescriptionAiService } from '../ai/property-description-ai.service';
 import { GeneratePropertyDescriptionsDto } from './dto/generate-property-descriptions.dto';
@@ -226,7 +227,7 @@ export class PropertiesService {
   async findAllPublic() {
     const raw = await this.prisma.property.findMany({
       where: { isPublic: true, deletedAt: null },
-      include: propertyInclude,
+      select: publicPropertySelect,
       orderBy: { createdAt: 'desc' },
     });
     return this.enrichPropertiesFiles(raw);
@@ -239,7 +240,7 @@ export class PropertiesService {
         isFeatured: true,
         deletedAt: null,
       } as Prisma.PropertyWhereInput,
-      include: propertyInclude,
+      select: publicPropertySelect,
       orderBy: { createdAt: 'desc' },
       take: 6
     });
@@ -249,7 +250,7 @@ export class PropertiesService {
   async findOnePublic(id: string) {
     const property = await this.prisma.property.findFirst({
       where: { id, isPublic: true, deletedAt: null },
-      include: propertyInclude,
+      select: publicPropertySelect,
     });
 
     if (!property) {
@@ -380,13 +381,15 @@ export class PropertiesService {
   }
 
   async resolveMapsUrl(url: string): Promise<{ latitude: string; longitude: string; resolvedUrl: string }> {
-    // Follow all redirects to get the final Google Maps URL
-    const fetchFn = global.fetch || require('node-fetch');
-    const response = await fetchFn(url, {
-      redirect: 'follow',
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-    });
-    const finalUrl = response.url;
+    // Solo enlaces https de Google Maps; cada redirección se valida (anti-SSRF).
+    let response: Response;
+    let finalUrl: string;
+    try {
+      ({ response, finalUrl } = await fetchMapsUrl(url));
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e;
+      throw new BadRequestException('No se pudo consultar la URL proporcionada');
+    }
 
     // Try !3d / !4d pattern (place pin)
     const placeMatches = [...finalUrl.matchAll(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/g)];

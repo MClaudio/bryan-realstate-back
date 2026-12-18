@@ -10,6 +10,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as https from 'https';
 import * as http from 'http';
+import sharp from 'sharp';
+import { UPLOAD_REJECTED_MESSAGE, VERIFIED_IMAGE_EXTENSIONS, uploadTypeOf } from './upload-policy';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
 const DEFAULT_SOCKET_TIMEOUT_MS = 20 * 60 * 1000;
@@ -262,8 +264,21 @@ export class FilesService {
 
   async uploadFile(file: Express.Multer.File, description?: string) {
     const sizeMb = file.size / (1024 * 1024);
-    const fileExtension = file.originalname.split('.').pop() || 'bin';
-    const fileName = `${uuidv4()}.${fileExtension}`;
+    const type = uploadTypeOf(file.originalname);
+    if (!type) {
+      this.cleanupTemp(file);
+      throw new BadRequestException(UPLOAD_REJECTED_MESSAGE);
+    }
+    // Una imagen debe serlo de verdad (no un HTML renombrado a .png).
+    if (VERIFIED_IMAGE_EXTENSIONS.has(type.ext)) {
+      try {
+        await sharp(file.path ?? file.buffer).metadata();
+      } catch {
+        this.cleanupTemp(file);
+        throw new BadRequestException('El archivo no es una imagen válida.');
+      }
+    }
+    const fileName = `${uuidv4()}.${type.ext}`;
     const key = `uploads/${fileName}`;
 
     this.logger.log(
@@ -307,8 +322,10 @@ export class FilesService {
             Bucket: this.bucketName,
             Key: key,
             Body: bodyStream as any,
-            ContentType: file.mimetype,
-            CacheControl: file.mimetype.startsWith('image/') ? 'public, max-age=31536000, immutable' : undefined,
+            // Content-Type fijado por la extensión permitida; lo que no es imagen se descarga, no se abre.
+            ContentType: type.contentType,
+            ContentDisposition: type.isImage ? undefined : 'attachment',
+            CacheControl: type.isImage ? 'public, max-age=31536000, immutable' : undefined,
           },
           partSize: 5 * 1024 * 1024,
           queueSize: 2,
@@ -585,6 +602,22 @@ export class FilesService {
       );
       return { url: this.getFallbackPlaceholderUrl(), size: file.size, originalName: file.originalName };
     }
+  }
+
+  /**
+   * ¿Puede verse este archivo SIN sesión? Solo el logo de la empresa y las imágenes
+   * de propiedades publicadas. Documentos y archivos de propiedades privadas, nunca.
+   */
+  async isPubliclyVisible(id: string): Promise<boolean> {
+    if (!/^[0-9a-f-]{36}$/i.test(String(id))) return false;
+    const [logo, image] = await Promise.all([
+      this.prisma.configuration.findFirst({ where: { logoId: id }, select: { id: true } }),
+      this.prisma.propertyFile.findFirst({
+        where: { fileId: id, fileType: 'image', property: { isPublic: true, deletedAt: null } },
+        select: { fileId: true },
+      }),
+    ]);
+    return !!(logo || image);
   }
 
   async getPublicUrl(file: any): Promise<{ url: string }> {

@@ -33,6 +33,10 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./
 COPY package.json ./
 
+# Sin privilegios de root: la app solo escribe en uploads/ y .tmp/.
+RUN mkdir -p /app/uploads /app/.tmp && chown -R node:node /app/uploads /app/.tmp
+USER node
+
 EXPOSE 3000
 
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/src/main"]

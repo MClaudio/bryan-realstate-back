@@ -14,10 +14,13 @@ import { PropertyInterestsService } from './property-interests.service';
 import { CreatePropertyInterestDto } from './dto/create-property-interest.dto';
 import { UpdatePropertyInterestDto } from './dto/update-property-interest.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PermissionsGuard } from '../profiles/permissions.guard';
+import { RequirePermission } from '../profiles/require-permission.decorator';
 import { RecommendationFeedbackService } from './recommendation-feedback.service';
 
 @Controller('property-interests')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermission('properties', 'access')
 export class PropertyInterestsController {
   constructor(
     private readonly service: PropertyInterestsService,

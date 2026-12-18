@@ -7,6 +7,6 @@ export class ResetPasswordDto {
 
   @IsString()
   @IsNotEmpty({ message: 'La contraseña es requerida' })
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @MinLength(10, { message: 'La contraseña debe tener al menos 10 caracteres' })
   newPassword: string;
 }

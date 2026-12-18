@@ -199,6 +199,9 @@ export class AppointmentsService {
         startsAt,
         endsAt,
         // Recordatorios del cliente y del agente: se vuelven a programar.
+        reminderSent: false,
+        reminderAt: null,
+        reminderVia: null,
         reminder24hSent: false,
         reminder2hSent: false,
         reminder24hAt: null,

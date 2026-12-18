@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@
 import { Reflector } from '@nestjs/core';
 import { PERMISSION_KEY, RequiredPermission } from './require-permission.decorator';
 import { ProfilesService } from './profiles.service';
+import { PermissionAction } from './permissions';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -23,10 +24,14 @@ export class PermissionsGuard implements CanActivate {
 
     if (required.allowSelf && req.params?.id === userId) return true;
 
-    const actions = [required.action, ...(required.orActions ?? [])];
+    const checks: Array<[string, PermissionAction]> = [
+      [required.module, required.action],
+      ...(required.orActions ?? []).map((a): [string, PermissionAction] => [required.module, a]),
+      ...(required.orAny ?? []),
+    ];
     let allowed = false;
-    for (const action of actions) {
-      if (await this.profilesService.userCan(userId, required.module, action)) {
+    for (const [module, action] of checks) {
+      if (await this.profilesService.userCan(userId, module, action)) {
         allowed = true;
         break;
       }

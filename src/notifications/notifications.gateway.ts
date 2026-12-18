@@ -8,16 +8,18 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import * as jwt from 'jsonwebtoken';
+import { corsOrigin } from '../config/cors';
 
 interface SocketUserPayload {
   sub: string;
+  typ?: string;
 }
 
 @Injectable()
 @WebSocketGateway({
   namespace: '/notifications',
   cors: {
-    origin: '*',
+    origin: corsOrigin,
   },
 })
 export class NotificationsGateway implements OnGatewayConnection {
@@ -43,9 +45,10 @@ export class NotificationsGateway implements OnGatewayConnection {
     }
 
     try {
-      const decoded = jwt.verify(token, secret) as SocketUserPayload;
+      const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as SocketUserPayload;
       const userId = decoded?.sub;
-      if (!userId) {
+      // Solo tokens de acceso (un token de refresco no abre el socket).
+      if (!userId || decoded.typ !== 'access') {
         client.disconnect(true);
         return;
       }

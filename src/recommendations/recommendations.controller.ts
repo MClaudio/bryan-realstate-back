@@ -36,17 +36,20 @@ export class RecommendationsController {
 
   /** Clientes recomendados (calculados por reglas) y descartados de una propiedad. */
   @Get('properties/:propertyId')
+  @RequirePermission('properties', 'access')
   listForProperty(@Param('propertyId') propertyId: string) {
     return this.service.listForProperty(propertyId);
   }
 
   /** Recalcula ahora los clientes de la propiedad (sin IA, tarda segundos). */
   @Post('properties/:propertyId/recompute')
+  @RequirePermission('properties', 'access')
   recomputeProperty(@Param('propertyId') propertyId: string) {
     return this.service.recomputeProperty(propertyId);
   }
 
   @Post('properties/:propertyId/clients/:clientId/feedback')
+  @RequirePermission('properties', 'access')
   rate(
     @Param('propertyId') propertyId: string,
     @Param('clientId') clientId: string,
@@ -62,6 +65,7 @@ export class RecommendationsController {
   }
 
   @Delete('properties/:propertyId/clients/:clientId/feedback')
+  @RequirePermission('properties', 'access')
   clearRating(
     @Param('propertyId') propertyId: string,
     @Param('clientId') clientId: string,
@@ -71,6 +75,7 @@ export class RecommendationsController {
 
   /** Registra la recomendación como interesado real de la propiedad. */
   @Post('properties/:propertyId/clients/:clientId/interest')
+  @RequirePermission('properties', 'access')
   registerInterest(
     @Param('propertyId') propertyId: string,
     @Param('clientId') clientId: string,
@@ -80,18 +85,21 @@ export class RecommendationsController {
 
   /** Propiedades recomendadas para un cliente. */
   @Get('clients/:clientId')
+  @RequirePermission('clients', 'access')
   listForClient(@Param('clientId') clientId: string) {
     return this.service.listForClient(clientId);
   }
 
   /** Cómo se interpretó el interés del cliente (criterios estructurados). */
   @Get('clients/:clientId/criteria')
+  @RequirePermission('clients', 'access')
   getCriteria(@Param('clientId') clientId: string) {
     return this.service.getCriteria(clientId);
   }
 
   /** Vuelve a leer el interés del cliente y recalcula sus propiedades. */
   @Post('clients/:clientId/refresh')
+  @RequirePermission('clients', 'access')
   refreshClient(@Param('clientId') clientId: string) {
     return this.service.refreshClient(clientId);
   }

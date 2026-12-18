@@ -1,6 +1,6 @@
-import { Injectable, UnauthorizedException, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
-import { JwtService } from '@nestjs/jwt';
+import { TokensService } from './tokens.service';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { LoginDto } from './dto/login.dto';
@@ -13,46 +13,16 @@ import { ProfilesService } from '../profiles/profiles.service';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private usersService: UsersService,
-    private jwtService: JwtService,
+    private tokens: TokensService,
     private configService: ConfigService,
     private emailService: EmailService,
     private prisma: PrismaService,
     private profilesService: ProfilesService,
   ) {}
-
-  private signAccessToken(payload: { username: string; sub: string; type: string }) {
-    return this.jwtService.sign(payload);
-  }
-
-  private signRefreshToken(payload: { username: string; sub: string; type: string }) {
-    const refreshSecret =
-      this.configService.get<string>('JWT_REFRESH_SECRET') ||
-      this.configService.get<string>('JWT_SECRET') ||
-      'defaultSecret';
-
-    const expiresIn = (this.configService.get<string>('JWT_REFRESH_EXPIRATION') || '7d') as any;
-
-    return this.jwtService.sign(payload, { secret: refreshSecret, expiresIn });
-  }
-
-  private verifyRefreshToken(refreshToken: string) {
-    const refreshSecret =
-      this.configService.get<string>('JWT_REFRESH_SECRET') ||
-      this.configService.get<string>('JWT_SECRET') ||
-      'defaultSecret';
-
-    try {
-      return this.jwtService.verify(refreshToken, { secret: refreshSecret }) as {
-        username: string;
-        sub: string;
-        type: string;
-      };
-    } catch {
-      throw new UnauthorizedException('Refresh token inválido o expirado');
-    }
-  }
 
   async validateUser(username: string, pass: string): Promise<any> {
     const user = await this.usersService.findByUsername(username);
@@ -74,15 +44,8 @@ export class AuthService {
       throw new UnauthorizedException('Tu cuenta está desactivada. Contacta al administrador.');
     }
 
-    const payload = { 
-      username: user.username, 
-      sub: user.id, 
-      type: user.type 
-    };
-
     return {
-      access_token: this.signAccessToken(payload),
-      refresh_token: this.signRefreshToken(payload),
+      ...this.tokens.signPair(user),
       user: this.stripSensitive(user),
       profile: await this.profilesService.getUserProfile(user.id),
       modules: this.profilesService.getModules(),
@@ -91,7 +54,7 @@ export class AuthService {
   }
 
   private stripSensitive<T extends Record<string, any>>(user: T) {
-    const { resetPasswordToken, resetPasswordExpires, ...safe } = user;
+    const { resetPasswordToken, resetPasswordExpires, tokenVersion, ...safe } = user;
     return safe;
   }
 
@@ -109,103 +72,69 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
-    const payload = this.verifyRefreshToken(refreshToken);
+    const claims = this.tokens.verifyRefresh(refreshToken);
 
-    const user = await this.usersService.findOne(payload.sub);
-    if ((user as any)?.isActive === false) {
+    const state = await this.usersService.getAuthState(claims.sub);
+    if (!state || state.tokenVersion !== claims.tv) {
+      throw new UnauthorizedException('Refresh token inválido o expirado');
+    }
+    if (!state.isActive) {
       throw new UnauthorizedException('Tu cuenta está desactivada. Contacta al administrador.');
     }
+    return this.tokens.signPair(state);
+  }
 
-    const newPayload = {
-      username: payload.username,
-      sub: payload.sub,
-      type: payload.type,
-    };
-
-    return {
-      access_token: this.signAccessToken(newPayload),
-      refresh_token: this.signRefreshToken(newPayload),
-    };
+  /** En la base solo se guarda el hash del token de recuperación (el token es aleatorio de 256 bits). */
+  private hashResetToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
   }
 
   async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
     const { email } = forgotPasswordDto;
-    
-    // Buscar usuario por email
+    // Misma respuesta exista o no el correo, y aunque falle el envío.
+    const response = { message: 'Si el correo existe, recibirás instrucciones para restablecer tu contraseña' };
+
     const user = await this.prisma.user.findUnique({ where: { email } });
-    
-    if (!user) {
-      // Por seguridad, no revelamos si el email existe o no
-      return { message: 'Si el correo existe, recibirás instrucciones para restablecer tu contraseña' };
-    }
+    if (!user || !user.isActive) return response;
 
-    // Generar token de recuperación
     const resetToken = crypto.randomBytes(32).toString('hex');
-    const resetTokenExpiry = new Date(Date.now() + 3600000); // 1 hora
-
-    // Guardar token hasheado en la base de datos
-    const hashedToken = await bcrypt.hash(resetToken, 10);
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        resetPasswordToken: hashedToken,
-        resetPasswordExpires: resetTokenExpiry,
+        resetPasswordToken: this.hashResetToken(resetToken),
+        resetPasswordExpires: new Date(Date.now() + 3600000), // 1 hora
       },
     });
 
-    // Enviar email
     try {
-      await this.emailService.sendResetPasswordEmail(
-        email,
-        resetToken,
-        `${user.firstName} ${user.lastName}`,
-      );
+      await this.emailService.sendResetPasswordEmail(email, resetToken, `${user.firstName} ${user.lastName}`);
     } catch (error) {
-      console.error('Error sending reset password email:', error);
-      throw new BadRequestException('No se pudo enviar el correo de recuperación');
+      this.logger.error(
+        `No se pudo enviar el correo de recuperación: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
-
-    return { message: 'Si el correo existe, recibirás instrucciones para restablecer tu contraseña' };
+    return response;
   }
 
   async resetPassword(resetPasswordDto: ResetPasswordDto) {
     const { token, newPassword } = resetPasswordDto;
 
-    // Buscar usuarios con token válido
-    const users = await this.prisma.user.findMany({
+    const matchedUser = await this.prisma.user.findFirst({
       where: {
-        resetPasswordExpires: {
-          gte: new Date(),
-        },
+        resetPasswordToken: this.hashResetToken(String(token)),
+        resetPasswordExpires: { gte: new Date() },
+        isActive: true,
       },
-      select: {
-        id: true,
-        resetPasswordToken: true,
-        resetPasswordExpires: true,
-      },
+      select: { id: true },
     });
-
-    let matchedUser = null;
-    for (const user of users) {
-      if (user.resetPasswordToken && await bcrypt.compare(token, user.resetPasswordToken)) {
-        matchedUser = user;
-        break;
-      }
-    }
-
     if (!matchedUser) {
       throw new BadRequestException('Token inválido o expirado');
     }
 
-    // Actualizar contraseña
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await this.prisma.user.update({
-      where: { id: matchedUser.id },
-      data: {
-        password: hashedPassword,
-        resetPasswordToken: null,
-        resetPasswordExpires: null,
-      },
+    // Fija la contraseña, consume el token y cierra las sesiones abiertas.
+    await this.usersService.setPassword(matchedUser.id, newPassword, {
+      resetPasswordToken: null,
+      resetPasswordExpires: null,
     });
 
     return { message: 'Contraseña actualizada exitosamente' };

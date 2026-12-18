@@ -39,7 +39,8 @@ export class CreatePropertyDto {
   @IsNotEmpty()
   referenceSector: string;
 
-  @IsString()
+  // Se pinta como enlace en la web pública: solo http(s) (nunca javascript: ni data:).
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { message: 'La ubicación debe ser un enlace http(s) válido' })
   @IsNotEmpty()
   locationUrl: string;
 

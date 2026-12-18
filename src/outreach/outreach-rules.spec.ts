@@ -1,46 +1,52 @@
 import { PropertyType } from '@prisma/client';
-import { greetingName, interestLabel, reminderDecision, renderReminder, visitTarget, whenLabel } from './outreach-rules';
+import {
+  greetingForHour,
+  greetingName,
+  interestLabel,
+  reminderDecision,
+  renderReminder,
+  renderReminderText,
+  visitTarget,
+  whenLabel,
+} from './outreach-rules';
 
 // Hora de Ecuador = UTC-5. Visita: jueves 12/11/2026 10:00 (15:00Z), agendada el lunes.
 const ec = (iso: string) => new Date(`${iso}-05:00`);
 const appt = { startsAt: ec('2026-11-12T10:00:00'), createdAt: ec('2026-11-09T12:00:00') };
 
-describe('reminderDecision (cuándo toca cada recordatorio)', () => {
-  it('24 h: espera hasta que se abre la ventana y envía el día anterior a la misma hora', () => {
-    expect(reminderDecision(appt, '24h', ec('2026-11-11T09:30:00'))).toEqual({ action: 'wait' });
-    expect(reminderDecision(appt, '24h', ec('2026-11-11T10:00:00'))).toEqual({ action: 'send' });
+describe('reminderDecision (un solo recordatorio, N minutos antes)', () => {
+  it('60 min: espera hasta que se abre la ventana y envía una hora antes', () => {
+    expect(reminderDecision(appt, 60, ec('2026-11-12T08:50:00'))).toEqual({ action: 'wait' });
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:00:00'))).toEqual({ action: 'send' });
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:50:00'))).toEqual({ action: 'send' });
   });
 
-  it('2 h: a las 08:00 para una visita de las 10:00', () => {
-    expect(reminderDecision(appt, '2h', ec('2026-11-12T06:30:00'))).toEqual({ action: 'wait' });
-    expect(reminderDecision(appt, '2h', ec('2026-11-12T08:00:00'))).toEqual({ action: 'send' });
+  it('el adelanto es editable: con 40 min se abre a las 09:20', () => {
+    expect(reminderDecision(appt, 40, ec('2026-11-12T09:10:00'))).toEqual({ action: 'wait' });
+    expect(reminderDecision(appt, 40, ec('2026-11-12T09:20:00'))).toEqual({ action: 'send' });
   });
 
-  it('no envía de madrugada: una visita a las 09:00 recibe el de 2 h a las 07:00', () => {
-    const early = { ...appt, startsAt: ec('2026-11-12T09:00:00') };
-    expect(reminderDecision(early, '2h', ec('2026-11-12T06:05:00'))).toEqual({ action: 'wait' });
-    expect(reminderDecision(early, '2h', ec('2026-11-12T07:00:00'))).toEqual({ action: 'send' });
+  it('pasada la ventana (5 min antes) se omite: no se manda tarde', () => {
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:55:00'))).toEqual({ action: 'skip', reason: 'fuera_de_ventana' });
+    expect(reminderDecision(appt, 60, ec('2026-11-12T10:30:00'))).toEqual({ action: 'skip', reason: 'fuera_de_ventana' });
   });
 
-  it('pasada la ventana se omite (no se manda tarde)', () => {
-    expect(reminderDecision(appt, '2h', ec('2026-11-12T09:10:00'))).toEqual({ action: 'skip', reason: 'fuera_de_ventana' });
-    expect(reminderDecision(appt, '24h', ec('2026-11-12T05:00:00'))).toEqual({ action: 'skip', reason: 'fuera_de_ventana' });
+  it('cita agendada ya dentro de la ventana: no se recuerda (el cliente la acaba de pedir)', () => {
+    const recent = { ...appt, createdAt: ec('2026-11-12T09:15:00') };
+    expect(reminderDecision(recent, 60, ec('2026-11-12T09:20:00'))).toEqual({ action: 'skip', reason: 'agendada_con_poca_anticipacion' });
+    const enough = { ...appt, createdAt: ec('2026-11-12T08:30:00') };
+    expect(reminderDecision(enough, 60, ec('2026-11-12T09:00:00'))).toEqual({ action: 'send' });
   });
 
-  it('cita agendada con poca anticipación: no lleva el de 24 h', () => {
-    const recent = { ...appt, createdAt: ec('2026-11-11T18:00:00') };
-    expect(reminderDecision(recent, '24h', ec('2026-11-11T18:05:00'))).toEqual({ action: 'skip', reason: 'agendada_con_poca_anticipacion' });
-    expect(reminderDecision(recent, '2h', ec('2026-11-12T08:00:00'))).toEqual({ action: 'send' });
-  });
-
-  it('respeta la restricción del cliente dentro de la ventana y omite si no hay hueco', () => {
-    // "No contactar jueves de 07:00 a 12:00": el de 2 h no tiene hueco antes de las 09:00
-    const prefs = { no_contact_windows: [{ days: [4], from: '07:00', to: '12:00' }] };
-    expect(reminderDecision(appt, '2h', ec('2026-11-12T08:00:00'), prefs)).toEqual({ action: 'skip', reason: 'restriccion_cliente' });
-    // "No contactar miércoles de 09:00 a 11:00": el de 24 h espera a las 11:00
-    const wed = { no_contact_windows: [{ days: [3], from: '09:00', to: '11:00' }] };
-    expect(reminderDecision(appt, '24h', ec('2026-11-11T10:00:00'), wed)).toEqual({ action: 'wait' });
-    expect(reminderDecision(appt, '24h', ec('2026-11-11T11:00:00'), wed)).toEqual({ action: 'send' });
+  it('respeta la restricción del cliente: espera mientras dure y omite si la ventana se cierra', () => {
+    // "No contactar jueves de 09:00 a 09:30": espera y envía a las 09:30
+    const short = { no_contact_windows: [{ days: [4], from: '09:00', to: '09:30' }] };
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:10:00'), short)).toEqual({ action: 'wait' });
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:30:00'), short)).toEqual({ action: 'send' });
+    // "No contactar jueves de 09:00 a 12:00": no hay hueco antes de la visita
+    const long = { no_contact_windows: [{ days: [4], from: '09:00', to: '12:00' }] };
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:30:00'), long)).toEqual({ action: 'wait' });
+    expect(reminderDecision(appt, 60, ec('2026-11-12T09:56:00'), long)).toEqual({ action: 'skip', reason: 'restriccion_cliente' });
   });
 });
 
@@ -63,14 +69,38 @@ describe('textos de las plantillas', () => {
     expect(visitTarget(null)).toBe('con nuestro asesor');
     expect(interestLabel(p)).toBe('el terreno en Gualaceo');
     expect(interestLabel(null)).toBe('encontrar tu propiedad');
-    expect(renderReminder('Juan', visitTarget(p), 'mañana jueves 12 de noviembre a las 10:00')).toBe(
-      'Hola Juan, te recordamos tu visita al terreno en Gualaceo mañana jueves 12 de noviembre a las 10:00. Si necesitas cambiar el horario, avísanos por aquí.',
+    expect(renderReminder('Juan', visitTarget(p), 'mañana jueves 12 de noviembre a las 10:00', 'https://maps.app.goo.gl/abc')).toBe(
+      'Hola Juan, le recordamos su visita al terreno en Gualaceo mañana jueves 12 de noviembre a las 10:00. Ubicación: https://maps.app.goo.gl/abc. Si necesita cambiar el horario, avísenos por aquí.',
     );
+    expect(renderReminder('Juan', 'al terreno en Gualaceo', 'hoy a las 10:00', null)).toContain('Ubicación: se la compartimos por este chat.');
     expect(visitTarget(p)).not.toContain('COD-123');
   });
 
   it('saludo con el primer nombre disponible', () => {
     expect(greetingName(null, 'María José', 'Majo')).toBe('María');
     expect(greetingName(null, '', undefined)).toBe('cliente');
+  });
+});
+
+describe('recordatorio por texto libre (línea ASESOR)', () => {
+  it('saludo según la hora de Ecuador', () => {
+    expect(greetingForHour(ec('2026-11-12T00:10:00'))).toBe('Buenas noches');
+    expect(greetingForHour(ec('2026-11-12T09:00:00'))).toBe('Buenos días');
+    expect(greetingForHour(ec('2026-11-12T15:00:00'))).toBe('Buenas tardes');
+    expect(greetingForHour(ec('2026-11-12T19:00:00'))).toBe('Buenas noches');
+  });
+
+  it('en usted, con el link de Maps, sin emojis ni códigos', () => {
+    const text = renderReminderText(ec('2026-11-12T09:00:00'), 'Diego', 'al terreno en Gualaceo', 'hoy a las 10:00', 'https://maps.app.goo.gl/abc');
+    expect(text).toBe(
+      'Buenos días Diego, le recordamos su visita al terreno en Gualaceo hoy a las 10:00. Esta es la ubicación: https://maps.app.goo.gl/abc. Cualquier novedad, me escribe por aquí.',
+    );
+    expect(text).not.toMatch(/COD-|\p{Extended_Pictographic}/u);
+  });
+
+  it('sin nombre y sin link no deja huecos', () => {
+    expect(renderReminderText(ec('2026-11-12T15:00:00'), null, 'con nuestro asesor', 'hoy a las 16:00', null)).toBe(
+      'Buenas tardes, le recordamos su visita con nuestro asesor hoy a las 16:00. Cualquier novedad, me escribe por aquí.',
+    );
   });
 });
