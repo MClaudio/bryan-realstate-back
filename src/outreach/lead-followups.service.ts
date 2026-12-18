@@ -9,6 +9,7 @@ import {
   MessageDirection,
   Prisma,
   PropertyStatus,
+  WhatsappLineCode,
 } from '@prisma/client';
 import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,12 +17,24 @@ import { REDIS_CLIENT } from '../redis/redis.module';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { CaptureCoreService } from '../lead-capture/capture-core.service';
 import { ContactGuardService } from '../lead-capture/contact-guard.service';
+import { EvolutionApiService } from '../lead-capture/evolution-api.service';
+import { EvolutionProcessor } from '../lead-capture/evolution.processor';
+import { WhatsappLinesService } from '../lead-capture/whatsapp-lines.service';
 import { toE164 } from '../lead-capture/utils/phone';
 import { whatsappQualityIsPoor } from '../lead-capture/utils/wa-quality';
 import type { WeeklySchedule } from '../lead-capture/utils/schedule';
 import type { ContactPreferences } from '../agent/client-profile';
 import { clientAllows, nextAllowedSlot } from '../property-alerts/alert-schedule';
-import { FOLLOWUP_BUTTONS, greetingName, interestLabel, renderFollowup } from './outreach-rules';
+import { resolveReminderLine } from './appointment-reminders.service';
+import { FOLLOWUP_BUTTONS, greetingName, interestLabel, renderFollowup, renderFollowupText } from './outreach-rules';
+
+interface FollowupOpts {
+  days: number;
+  max: number;
+  templateName: string;
+  whatsappLine?: WhatsappLineCode | null;
+  otherChannelsLine?: WhatsappLineCode | null;
+}
 
 /** Máximo de seguimientos por pasada (una por hora): cuida la calidad del número. */
 const MAX_PER_RUN = 20;
@@ -47,6 +60,7 @@ export type FollowupOutcome =
   | 'sin_telefono'
   | 'opted_out'
   | 'blacklist'
+  | 'canal_sin_linea'
   | 'restriccion_cliente';
 
 /**
@@ -66,6 +80,9 @@ export class LeadFollowupsService {
     private readonly core: CaptureCoreService,
     private readonly guard: ContactGuardService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly lines: WhatsappLinesService,
+    private readonly evolution: EvolutionApiService,
+    private readonly evolutionProcessor: EvolutionProcessor,
   ) {}
 
   @Cron('20 * * * *')
@@ -87,7 +104,7 @@ export class LeadFollowupsService {
 
   async run(now: Date): Promise<Record<FollowupOutcome, number>> {
     const counts = Object.fromEntries(
-      ['sent', 'failed', 'asesor', 'sin_responder', 'maximo', 'cita_pendiente', 'sin_telefono', 'opted_out', 'blacklist', 'restriccion_cliente'].map((k) => [k, 0]),
+      ['sent', 'failed', 'asesor', 'sin_responder', 'maximo', 'cita_pendiente', 'sin_telefono', 'opted_out', 'blacklist', 'canal_sin_linea', 'restriccion_cliente'].map((k) => [k, 0]),
     ) as Record<FollowupOutcome, number>;
     const s = await this.prisma.leadCaptureSettings.findFirst();
     if (!s?.followupsEnabled) return counts;
@@ -120,6 +137,8 @@ export class LeadFollowupsService {
         days: s.followupAfterDays,
         max: s.followupMax,
         templateName: s.followupTemplateName || 'seguimiento_interes',
+        whatsappLine: s.followupWhatsappLine,
+        otherChannelsLine: s.followupOtherChannelsLine,
       });
       counts[outcome] += 1;
       if (outcome === 'sent' || outcome === 'failed') sent += 1;
@@ -131,7 +150,7 @@ export class LeadFollowupsService {
    * Revisa un lead. Los descartes que no cambian de una hora a otra (sin teléfono, máximo alcanzado…)
    * marcan `followupSentAt` para no volver a revisarlo hasta el próximo período.
    */
-  async process(lead: LeadRow, now: Date, opts: { days: number; max: number; templateName: string }): Promise<FollowupOutcome> {
+  async process(lead: LeadRow, now: Date, opts: FollowupOpts): Promise<FollowupOutcome> {
     const outcome = await this.evaluate(lead, now, opts);
     if (outcome !== 'sent' && outcome !== 'failed' && outcome !== 'asesor' && outcome !== 'restriccion_cliente') {
       await this.prisma.lead.update({ where: { id: lead.id }, data: { followupSentAt: now } });
@@ -139,7 +158,7 @@ export class LeadFollowupsService {
     return outcome;
   }
 
-  private async evaluate(lead: LeadRow, now: Date, opts: { days: number; max: number; templateName: string }): Promise<FollowupOutcome> {
+  private async evaluate(lead: LeadRow, now: Date, opts: FollowupOpts): Promise<FollowupOutcome> {
     // 1) Solo si el último mensaje fue nuestro: si el cliente escribió y nadie respondió, no es "frío".
     const last = await this.prisma.message.findFirst({
       where: { conversation: { leadId: lead.id } },
@@ -191,38 +210,75 @@ export class LeadFollowupsService {
     const prefs = (lead.client?.contactPreferences ?? lead.contactPreferences ?? null) as ContactPreferences | null;
     if (!clientAllows(now, prefs)) return 'restriccion_cliente';
 
-    // 6) Envío (la propiedad solo se nombra si sigue publicada).
+    // 6) Línea de envío: la misma por la que escribió (o la que fijó el admin); en otros canales, la que elija el admin.
+    const conv = await this.prisma.conversation.findFirst({
+      where: { leadId: lead.id },
+      orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } },
+      select: { channel: true },
+    });
+    const lineCode = resolveReminderLine(conv?.channel ?? lead.source, opts.otherChannelsLine, opts.whatsappLine);
+    if (!lineCode) return 'canal_sin_linea';
+
+    // 7) Envío (la propiedad solo se nombra si sigue publicada).
     const p = lead.property;
     const property = p && p.isPublic && !p.deletedAt && p.status !== PropertyStatus.Vendido ? p : null;
-    const name = greetingName(lead.firstName, lead.client?.firstName, lead.identity.displayName);
+    const known = greetingName(lead.firstName, lead.client?.firstName, lead.identity.displayName);
+    const name = known;
     const interest = interestLabel(property);
-    const res = await this.n8n.call<{ ok?: boolean; messageId?: string; error?: string }>(
-      'bre-43-seguimiento-lead',
-      {
-        refId: lead.id,
-        to: phone.replace(/\D/g, ''),
-        templateName: opts.templateName,
-        language: 'es',
-        bodyParams: [name, interest],
-        buttonPayloads: ['info', 'no', 'baja'].map((x) => `seguimiento:${lead.id}:${x}`),
-      },
-      30_000,
-    );
-    const ok = res.ok && res.data?.ok === true;
+    let ok = false;
+    let messageId: string | null = null;
+    let text = renderFollowup(name, interest);
+    let buttons: readonly string[] | undefined = FOLLOWUP_BUTTONS;
+    let error = '';
+    if (lineCode === WhatsappLineCode.EMPRESA) {
+      const res = await this.n8n.call<{ ok?: boolean; messageId?: string; error?: string }>(
+        'bre-43-seguimiento-lead',
+        {
+          refId: lead.id,
+          to: phone.replace(/\D/g, ''),
+          templateName: opts.templateName,
+          language: 'es',
+          bodyParams: [name, interest],
+          buttonPayloads: ['info', 'no', 'baja'].map((x) => `seguimiento:${lead.id}:${x}`),
+        },
+        30_000,
+      );
+      ok = res.ok && res.data?.ok === true;
+      messageId = res.data?.messageId ?? null;
+      error = ok ? '' : String(res.data?.error ?? res.error ?? 'Sin respuesta de n8n').slice(0, 300);
+    } else {
+      // Línea del asesor: texto libre por Evolution, registrado como mensaje del bot (no pausa la conversación).
+      text = renderFollowupText(now, known === 'cliente' ? null : known, interest);
+      buttons = undefined;
+      const line = await this.lines.byCode(lineCode);
+      if (!line?.isActive || !line.evolutionInstance) {
+        error = `La línea ${lineCode} (Evolution) no está activa o no tiene instancia`;
+      } else {
+        const sent = await this.evolution.sendText(line.evolutionInstance, phone, text);
+        ok = sent.ok;
+        if (sent.ok) {
+          messageId = sent.messageId ?? null;
+          if (sent.messageId) {
+            await this.evolutionProcessor
+              .registerOutbound({ instance: line.evolutionInstance, messageId: sent.messageId, phone, text, senderType: 'BOT' })
+              .catch(() => undefined);
+          }
+        } else error = sent.error;
+      }
+    }
     // Aunque falle, se marca la fecha: se reintenta en el próximo período y no cada hora.
     await this.prisma.lead.update({ where: { id: lead.id }, data: { followupSentAt: now } });
     if (ok) {
       await this.core.addEvent(
         lead.id,
         'seguimiento',
-        { numero: done + 1, texto: renderFollowup(name, interest), botones: FOLLOWUP_BUTTONS, messageId: res.data?.messageId ?? null, ok: true },
+        { numero: done + 1, linea: lineCode, texto: text, ...(buttons ? { botones: buttons } : {}), messageId, ok: true },
         'sistema',
       );
       return 'sent';
     }
-    const error = String(res.data?.error ?? res.error ?? 'Sin respuesta de n8n').slice(0, 300);
-    await this.core.addEvent(lead.id, 'seguimiento_fallido', { error }, 'sistema');
-    this.logger.warn(`Seguimiento del lead ${lead.id} no enviado: ${error}`);
+    await this.core.addEvent(lead.id, 'seguimiento_fallido', { error, linea: lineCode }, 'sistema');
+    this.logger.warn(`Seguimiento del lead ${lead.id} no enviado por ${lineCode}: ${error}`);
     return 'failed';
   }
 }
