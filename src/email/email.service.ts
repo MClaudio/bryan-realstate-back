@@ -94,8 +94,13 @@ export class EmailService {
       this.logger.log('========== EMAIL (Console Mode) ==========');
       this.logger.log(`To: ${to}`);
       this.logger.log(`Subject: ${subject}`);
-      this.logger.log('HTML Preview:');
-      this.logger.log(html);
+      // El HTML trae el enlace de recuperación con su token: solo se muestra fuera de producción.
+      if (process.env.NODE_ENV !== 'production') {
+        this.logger.log('HTML Preview:');
+        this.logger.log(html);
+      } else {
+        this.logger.warn('SMTP no configurado: el correo NO se envió (el contenido no se registra en producción).');
+      }
       this.logger.log('==========================================');
       return;
     }

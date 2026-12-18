@@ -39,6 +39,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
     CaptureCoreService,
     KeywordMatcherService,
     ClientFlowService,
+    EvolutionProcessor,
   ],
 })
 export class LeadCaptureModule {}

@@ -10,8 +10,10 @@ export interface RequiredPermission {
   allowSelf?: boolean;
   /** Acciones alternativas: basta con tener la principal o cualquiera de estas (p. ej. ver o editar). */
   orActions?: PermissionAction[];
+  /** Permisos alternativos en OTROS módulos: basta con cualquiera (p. ej. subir archivos desde Propiedades). */
+  orAny?: Array<[module: string, action: PermissionAction]>;
 }
 
 /** Exige que el perfil del usuario tenga `action` sobre `module`. Usar junto a JwtAuthGuard + PermissionsGuard. */
-export const RequirePermission = (module: string, action: PermissionAction, options?: { allowSelf?: boolean; orActions?: PermissionAction[] }) =>
-  SetMetadata(PERMISSION_KEY, { module, action, allowSelf: options?.allowSelf, orActions: options?.orActions } as RequiredPermission);
+export const RequirePermission = (module: string, action: PermissionAction, options?: { allowSelf?: boolean; orActions?: PermissionAction[]; orAny?: Array<[string, PermissionAction]> }) =>
+  SetMetadata(PERMISSION_KEY, { module, action, allowSelf: options?.allowSelf, orActions: options?.orActions, orAny: options?.orAny } as RequiredPermission);

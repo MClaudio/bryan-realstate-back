@@ -22,6 +22,8 @@ model User {
   isActive                  Boolean   @default(true) @map("is_active")
   resetPasswordToken        String?   @map("reset_password_token")
   resetPasswordExpires      DateTime? @map("reset_password_expires")
+  /// Sube al cambiar la contraseña o desactivar al usuario: invalida los tokens anteriores.
+  tokenVersion              Int       @default(0) @map("token_version")
   createdAt                 DateTime  @default(now()) @map("created_at")
   updatedAt                 DateTime  @updatedAt @map("updated_at")
 
@@ -1049,6 +1051,12 @@ model Appointment {
   assignedUserId  String?           @map("assigned_user_id") @db.Uuid
   /// Aviso de asignación enviado al agente (WhatsApp por la línea ADMIN)
   assignedNoticeAt DateTime?        @map("assigned_notice_at")
+  /// Canal por el que el cliente agendó (define la línea del recordatorio); null en citas manuales
+  channel         LeadChannel?
+  /// Recordatorio único al cliente (ya resuelto: enviado u omitido) y por qué línea salió
+  reminderSent    Boolean           @default(false) @map("reminder_sent")
+  reminderAt      DateTime?         @map("reminder_at")
+  reminderVia     WhatsappLineCode? @map("reminder_via")
   /// Recordatorio al agente 40 min antes, ya resuelto
   advisorReminderAt DateTime?       @map("advisor_reminder_at")
   /// Último error al avisar al agente por WhatsApp (sin número, línea ADMIN caída…)
@@ -1224,9 +1232,16 @@ model LeadCaptureSettings {
   alertsTemplateName  String?    @default("nueva_propiedad_interes") @map("alerts_template_name")
   /// Recordatorios de visitas (BRE-40): plantilla de utilidad aprobada en Meta
   remindersEnabled    Boolean    @default(false) @map("reminders_enabled")
+  /// Obsoletos (1.23.0): ya no se usan; el recordatorio es uno solo (reminderMinutesBefore)
   reminder24h         Boolean    @default(true) @map("reminder_24h")
   reminder2h          Boolean    @default(true) @map("reminder_2h")
-  reminderTemplateName String?   @default("recordatorio_visita") @map("reminder_template_name")
+  /// Minutos antes de la visita en que se recuerda al cliente (15–1440)
+  reminderMinutesBefore Int      @default(60) @map("reminder_minutes_before")
+  /// Línea para citas agendadas por WhatsApp (null = la misma por la que escribió el cliente)
+  reminderWhatsappLine WhatsappLineCode? @map("reminder_whatsapp_line")
+  /// Línea para citas agendadas por Messenger/Instagram/web: EMPRESA o ASESOR (null = desactivado)
+  reminderOtherChannelsLine WhatsappLineCode? @map("reminder_other_channels_line")
+  reminderTemplateName String?   @default("recordatorio_visita_ubicacion") @map("reminder_template_name")
   /// Seguimiento de leads fríos (BRE-43): plantilla de marketing aprobada en Meta
   followupsEnabled    Boolean    @default(false) @map("followups_enabled")
   followupAfterDays   Int        @default(3) @map("followup_after_days")

@@ -35,6 +35,7 @@ import {
 import { allowedHosts } from './allowed-hosts';
 import { FALLBACK_HISTORY_NOTE, isFallbackMessage } from './fallback-message';
 import { whenLabel } from '../outreach/outreach-rules';
+import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
 
 const QUEUE = 'agent-dispatch';
 /**
@@ -268,6 +269,13 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           conversation.channel === LeadChannel.MESSENGER ||
           conversation.channel === LeadChannel.INSTAGRAM ||
           conversation.channel === LeadChannel.WEB_CHAT,
+        // Link al WhatsApp de la empresa (con el ref del lead) para llevar a esos clientes a WhatsApp.
+        whatsappUrl:
+          conversation.channel === LeadChannel.MESSENGER ||
+          conversation.channel === LeadChannel.INSTAGRAM ||
+          conversation.channel === LeadChannel.WEB_CHAT
+            ? continueOnWhatsappLink(settings?.companyWaNumber, lead.refCode)
+            : null,
       },
       lead: {
         ref: lead.refCode,

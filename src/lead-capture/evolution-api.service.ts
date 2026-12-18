@@ -93,7 +93,7 @@ export class EvolutionApiService {
     instance: string,
     phone: string,
     text: string,
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; messageId?: string } | { ok: false; error: string }> {
     if (!this.configured)
       return {
         ok: false,
@@ -116,7 +116,8 @@ export class EvolutionApiService {
           error: `Evolution respondió ${res.status}${detail}`.slice(0, 300),
         };
       }
-      return { ok: true };
+      const keyId = (res.data as { key?: { id?: unknown } } | undefined)?.key?.id;
+      return { ok: true, ...(typeof keyId === 'string' && keyId ? { messageId: keyId } : {}) };
     } catch (error) {
       return {
         ok: false,

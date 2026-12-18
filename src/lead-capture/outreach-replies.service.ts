@@ -64,7 +64,7 @@ export class OutreachRepliesService {
         status: { in: [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA] },
         startsAt: { gt: new Date(now - 2 * H) },
         AND: [
-          { OR: [{ reminder24hAt: { gte: new Date(now - 48 * H) } }, { reminder2hAt: { gte: new Date(now - 48 * H) } }] },
+          { OR: [{ reminderAt: { gte: new Date(now - 48 * H) } }, { reminder24hAt: { gte: new Date(now - 48 * H) } }, { reminder2hAt: { gte: new Date(now - 48 * H) } }] },
           { OR: this.samePhone(phone) },
         ],
       },

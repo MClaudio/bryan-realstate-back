@@ -54,13 +54,19 @@ export function validateEnv(
     errors.push('CREDENTIALS_ENCRYPTION_KEY_OLD no es válida (32 bytes en base64). Quítala si no estás rotando la clave.');
   }
 
-  if (
-    !isBlank(config.JWT_SECRET) &&
-    WEAK_SECRETS.has(String(config.JWT_SECRET))
-  ) {
-    warnings.push(
-      'JWT_SECRET usa un valor de ejemplo: cámbialo por uno aleatorio de 32+ caracteres.',
-    );
+  // JWT_SECRET: un valor de ejemplo permite falsificar sesiones; en producción impide arrancar.
+  if (!isBlank(config.JWT_SECRET)) {
+    const jwtSecret = String(config.JWT_SECRET);
+    if (WEAK_SECRETS.has(jwtSecret)) {
+      const msg = 'JWT_SECRET usa un valor de ejemplo: cámbialo por uno aleatorio de 32+ caracteres.';
+      if (String(config.NODE_ENV ?? '') === 'production') errors.push(msg);
+      else warnings.push(msg);
+    } else if (jwtSecret.length < MIN_SECRET_LENGTH) {
+      warnings.push(`JWT_SECRET tiene menos de ${MIN_SECRET_LENGTH} caracteres: usa uno aleatorio más largo.`);
+    }
+  }
+  if (!isBlank(config.JWT_REFRESH_SECRET) && config.JWT_REFRESH_SECRET === config.JWT_SECRET) {
+    errors.push('JWT_REFRESH_SECRET debe ser distinto de JWT_SECRET (o quítalo: se deriva uno automáticamente).');
   }
 
   // Captación de leads (n8n ↔ backend). Solo se exige cuando está activada.

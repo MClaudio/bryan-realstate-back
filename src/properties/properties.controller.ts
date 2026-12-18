@@ -22,7 +22,8 @@ export class PropertiesController {
 
   /** Resolves a Google Maps short/full URL and returns extracted lat/lng */
   @Get('resolve-maps-url')
-  //@UseGuards(JwtAuthGuard, PermissionsGuard)
+  @RequirePermission('properties', 'create', { orActions: ['edit'] })
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
   async resolveMapsUrl(@Query('url') url: string) {
     if (!url) throw new BadRequestException('url query param is required');
     return this.propertiesService.resolveMapsUrl(url);
@@ -30,6 +31,7 @@ export class PropertiesController {
 
   /** Genera con IA la descripción corta y larga pública con los datos del formulario (no guarda). */
   @Post('generate-descriptions')
+  @RequirePermission('properties', 'create', { orActions: ['edit'] })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   generateDescriptions(@Body() dto: GeneratePropertyDescriptionsDto) {
     return this.propertiesService.generatePublicDescriptions(dto);
