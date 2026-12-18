@@ -578,6 +578,11 @@ export class AgentToolsService {
           select: { id: true, code: true },
         })
       : null;
+    // Canal por el que se agendó: define por qué línea de WhatsApp sale el recordatorio.
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: claims.cid },
+      select: { channel: true },
+    });
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(input.endsAt);
     if (!(startsAt < endsAt))
@@ -591,6 +596,7 @@ export class AgentToolsService {
       endsAt,
       status: AppointmentStatus.AGENDADA,
       createdBy: 'bot',
+      channel: conversation?.channel ?? null,
       // Atiende el asesor del lead (si tiene); si no, queda sin asignar para que el equipo la asigne.
       assignedUserId: lead.assignedUserId,
     };
@@ -616,6 +622,9 @@ export class AgentToolsService {
             endsAt,
             ...(moved
               ? {
+                  reminderSent: false,
+                  reminderAt: null,
+                  reminderVia: null,
                   reminder24hSent: false,
                   reminder2hSent: false,
                   reminder24hAt: null,

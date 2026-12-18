@@ -1,7 +1,7 @@
 import { PropertyType } from '@prisma/client';
 import type { ContactPreferences } from '../agent/client-profile';
-import { clientAllows, nextAllowedSlot } from '../property-alerts/alert-schedule';
-import { ECUADOR_OFFSET_MINUTES, isWithinSchedule, WeeklySchedule } from '../lead-capture/utils/schedule';
+import { clientAllows } from '../property-alerts/alert-schedule';
+import { ECUADOR_OFFSET_MINUTES } from '../lead-capture/utils/schedule';
 
 /**
  * Reglas puras de la fase 8 (sin base de datos), para poder probarlas:
@@ -9,51 +9,40 @@ import { ECUADOR_OFFSET_MINUTES, isWithinSchedule, WeeklySchedule } from '../lea
  * - los textos de las plantillas (deben coincidir con las aprobadas en Meta).
  */
 
-// ── Recordatorios de visitas ─────────────────────────────────────────────────────────
-
-/** Los recordatorios son de una visita que el cliente pidió: se envían todos los días de 07:00 a 21:00. */
-export const REMINDER_HOURS: WeeklySchedule = Object.fromEntries(
-  ['1', '2', '3', '4', '5', '6', '7'].map((d) => [d, [['07:00', '21:00']] as [string, string][]]),
-);
-
-export type ReminderKind = '24h' | '2h';
+// ── Recordatorio de visita ───────────────────────────────────────────────────────────
 
 const H = 3600_000;
-/**
- * Ventana de cada recordatorio respecto del inicio de la visita:
- * - se abre `opens` antes y se cierra `closes` antes (después ya no tiene sentido);
- * - no se envía si la cita se agendó con menos de `minNotice` de anticipación (el cliente la acaba de pedir).
- */
-export const REMINDER_WINDOWS: Record<ReminderKind, { opens: number; closes: number; minNotice: number }> = {
-  '24h': { opens: 24 * H, closes: 6 * H, minNotice: 20 * H },
-  '2h': { opens: 3 * H, closes: 1 * H, minNotice: 3 * H },
-};
+/** Minutos mínimos antes de la visita: después de eso ya no tiene sentido recordar. */
+export const REMINDER_CLOSE_MIN = 5;
+export const REMINDER_MINUTES_DEFAULT = 60;
+export const REMINDER_MINUTES_MIN = 15;
+export const REMINDER_MINUTES_MAX = 1440;
 
 export type ReminderSkipReason = 'agendada_con_poca_anticipacion' | 'fuera_de_ventana' | 'restriccion_cliente';
 export type ReminderDecision = { action: 'send' } | { action: 'wait' } | { action: 'skip'; reason: ReminderSkipReason };
 
+/**
+ * Un solo recordatorio, `minutesBefore` minutos antes de la visita:
+ * - la ventana se abre `minutesBefore` antes y se cierra REMINDER_CLOSE_MIN antes;
+ * - no se envía si la cita se agendó ya dentro de esa ventana (el cliente la acaba de pedir);
+ * - respeta las restricciones de contacto del cliente: espera mientras lo impidan y se omite si la ventana se cierra.
+ */
 export function reminderDecision(
   appt: { startsAt: Date; createdAt: Date },
-  kind: ReminderKind,
+  minutesBefore: number,
   now: Date,
   prefs?: ContactPreferences | null,
 ): ReminderDecision {
-  const w = REMINDER_WINDOWS[kind];
   const start = appt.startsAt.getTime();
-  if (start - appt.createdAt.getTime() < w.minNotice) return { action: 'skip', reason: 'agendada_con_poca_anticipacion' };
-  const opens = start - w.opens;
-  const closes = start - w.closes;
-  if (now.getTime() < opens) return { action: 'wait' };
-  if (now.getTime() >= closes) return { action: 'skip', reason: 'fuera_de_ventana' };
-  if (isWithinSchedule(REMINDER_HOURS, now) && clientAllows(now, prefs)) return { action: 'send' };
-  // Fuera de horario: se espera, salvo que la próxima hora permitida ya caiga fuera de la ventana.
-  const next = nextAllowedSlot(now, { sendHours: REMINDER_HOURS, prefs });
-  if (next.getTime() >= closes) {
-    // ¿Lo impide el horario general o las restricciones del cliente?
-    const general = nextAllowedSlot(now, { sendHours: REMINDER_HOURS });
-    return { action: 'skip', reason: general.getTime() < closes ? 'restriccion_cliente' : 'fuera_de_ventana' };
-  }
-  return { action: 'wait' };
+  const lead = minutesBefore * 60_000;
+  if (start - appt.createdAt.getTime() < lead) return { action: 'skip', reason: 'agendada_con_poca_anticipacion' };
+  const opens = start - lead;
+  const closes = start - REMINDER_CLOSE_MIN * 60_000;
+  const t = now.getTime();
+  if (t < opens) return { action: 'wait' };
+  const allowed = clientAllows(now, prefs);
+  if (t >= closes) return { action: 'skip', reason: allowed ? 'fuera_de_ventana' : 'restriccion_cliente' };
+  return allowed ? { action: 'send' } : { action: 'wait' };
 }
 
 // ── Textos ───────────────────────────────────────────────────────────────────────────
@@ -113,9 +102,29 @@ export function whenLabel(startsAt: Date, now: Date): string {
 export const REMINDER_BUTTONS = ['Confirmo asistencia', 'Necesito reprogramar'] as const;
 export const FOLLOWUP_BUTTONS = ['Sí, cuéntame más', 'Ya no me interesa', 'No deseo recibir avisos'] as const;
 
-/** Cuerpo de la plantilla `recordatorio_visita` (utilidad), igual al aprobado en Meta. */
-export const renderReminder = (name: string, target: string, when: string) =>
-  `Hola ${name}, te recordamos tu visita ${target} ${when}. Si necesitas cambiar el horario, avísanos por aquí.`;
+/** Variable {{4}} de la plantilla cuando la propiedad no tiene link de Maps. */
+export const NO_LOCATION_TEXT = 'se la compartimos por este chat';
+
+/** Cuerpo de la plantilla `recordatorio_visita_ubicacion` (utilidad), igual al aprobado en Meta. */
+export const renderReminder = (name: string, target: string, when: string, locationUrl?: string | null) =>
+  `Hola ${name}, le recordamos su visita ${target} ${when}. Ubicación: ${locationUrl?.trim() || NO_LOCATION_TEXT}. Si necesita cambiar el horario, avísenos por aquí.`;
+
+/** "Buenos días" / "Buenas tardes" / "Buenas noches" según la hora de Ecuador. */
+export const greetingForHour = (now: Date): string => {
+  const h = local(now).getUTCHours();
+  return h >= 5 && h < 12 ? 'Buenos días' : h >= 12 && h < 19 ? 'Buenas tardes' : 'Buenas noches';
+};
+
+/** Texto libre por Evolution (la línea del asesor): en usted, sin emojis y sin códigos internos. */
+export const renderReminderText = (
+  now: Date,
+  name: string | null,
+  target: string,
+  when: string,
+  locationUrl?: string | null,
+) =>
+  `${greetingForHour(now)}${name ? ` ${name}` : ''}, le recordamos su visita ${target} ${when}.` +
+  `${locationUrl?.trim() ? ` Esta es la ubicación: ${locationUrl.trim()}.` : ''} Cualquier novedad, me escribe por aquí.`;
 
 /** Cuerpo de la plantilla `seguimiento_interes` (marketing), igual al aprobado en Meta. */
 export const renderFollowup = (name: string, interest: string) =>

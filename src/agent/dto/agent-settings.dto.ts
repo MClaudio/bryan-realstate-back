@@ -1,9 +1,10 @@
-import { MatchLevel } from '@prisma/client';
+import { MatchLevel, WhatsappLineCode } from '@prisma/client';
 import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsObject,
   IsOptional,
@@ -16,6 +17,9 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+
+/** Líneas que pueden enviar el recordatorio de visita (Polo/ADMIN no atiende clientes). */
+const REMINDER_LINES = [WhatsappLineCode.EMPRESA, WhatsappLineCode.ASESOR];
 
 /** Nombre de plantilla de WhatsApp tal como está en Meta. */
 const TEMPLATE_NAME = /^[a-z0-9_]{1,80}$/;
@@ -50,8 +54,12 @@ export class UpdateAgentSettingsDto {
   @IsOptional() @IsObject() alertsSendHours?: Record<string, [string, string][]>;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(80) alertsTemplateName?: string | null;
   @IsOptional() @IsBoolean() remindersEnabled?: boolean;
-  @IsOptional() @IsBoolean() reminder24h?: boolean;
-  @IsOptional() @IsBoolean() reminder2h?: boolean;
+  /** Minutos antes de la visita en que se recuerda al cliente (un solo recordatorio). */
+  @IsOptional() @IsInt() @Min(15) @Max(1440) reminderMinutesBefore?: number;
+  /** Línea para citas agendadas por WhatsApp; null = la misma por la que escribió el cliente. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(REMINDER_LINES) reminderWhatsappLine?: WhatsappLineCode | null;
+  /** Línea para citas de Messenger/Instagram/web; null = desactivado. Polo (ADMIN) no es una opción. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(REMINDER_LINES) reminderOtherChannelsLine?: WhatsappLineCode | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(TEMPLATE_NAME, { message: 'Nombre de plantilla inválido (minúsculas, números y _)' }) reminderTemplateName?: string | null;
   @IsOptional() @IsBoolean() followupsEnabled?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(30) followupAfterDays?: number;

@@ -5,6 +5,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProfilesService } from '../profiles/profiles.service';
+import { TokensService } from '../auth/tokens.service';
 import { PermissionsGuard } from '../profiles/permissions.guard';
 import { RequirePermission } from '../profiles/require-permission.decorator';
 
@@ -14,6 +15,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly profilesService: ProfilesService,
+    private readonly tokens: TokensService,
   ) {}
 
   @Post()
@@ -52,8 +54,12 @@ export class UsersController {
   }
 
   @Patch(':id/password')
-  updatePassword(@Param('id') id: string, @Body() dto: ChangePasswordDto, @Req() req: any) {
-    return this.usersService.changePassword(id, dto, req.user);
+  async updatePassword(@Param('id') id: string, @Body() dto: ChangePasswordDto, @Req() req: any) {
+    const canEditUsers = await this.profilesService.userCan(req.user.userId, 'users', 'edit');
+    const { type, tokenVersion, ...result } = await this.usersService.changePassword(id, dto, req.user, canEditUsers);
+    // El cambio invalida las sesiones anteriores: a quien cambia la suya se le entregan tokens nuevos.
+    if (req.user.userId !== id) return result;
+    return { ...result, ...this.tokens.signPair({ id, username: result.username, type, tokenVersion }) };
   }
 
   @Delete(':id')

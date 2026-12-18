@@ -75,6 +75,17 @@ export const whatsappLink = (companyNumber: string | null | undefined, code: str
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 };
 
+/**
+ * Link para que quien escribe por Messenger, Instagram o la web continúe por el WhatsApp de la empresa.
+ * El ref del lead va en el texto prellenado: al escribir, el chat de WhatsApp se une al mismo lead.
+ */
+export const continueOnWhatsappLink = (companyNumber: string | null | undefined, ref: string | null | undefined): string | null => {
+  const digits = String(companyNumber ?? '').replace(/\D/g, '');
+  if (!digits) return null;
+  const text = ref ? `Hola, quiero continuar por WhatsApp (ref ${ref})` : 'Hola, quiero continuar por WhatsApp';
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+};
+
 const firstName = (name: string | null | undefined) =>
   String(name ?? '').trim().split(/\s+/)[0]?.replace(/[^\p{L}'-]/gu, '') || '';
 

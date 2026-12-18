@@ -533,8 +533,11 @@ export class LeadsService {
       take: 10_000,
     });
     const esc = (v: unknown) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      let s = v === null || v === undefined ? '' : String(v);
+      // Los nombres vienen de terceros (WhatsApp, redes): una celda que empieza con = + - @
+      // se ejecutaría como fórmula en Excel. El apóstrofo la deja como texto.
+      if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s.]+$/.test(s)) s = `'${s}`;
+      return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const header = [
       'Ref',

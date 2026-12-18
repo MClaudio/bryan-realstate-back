@@ -4,6 +4,8 @@ import { AppModule } from './app.module';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { json, urlencoded } from 'express';
 import { join } from 'path';
+import { isImagePath } from './files/upload-policy';
+import { allowedOrigins, corsOrigin } from './config/cors';
 
 const DEFAULT_BODY_LIMIT = process.env.MAX_BODY_LIMIT_MB
   ? `${process.env.MAX_BODY_LIMIT_MB}mb`
@@ -44,6 +46,16 @@ async function bootstrap() {
   // real del cliente (usada por el rate limit del login). Override con TRUST_PROXY.
   app.set('trust proxy', parseIntegerMs(process.env.TRUST_PROXY, 1));
 
+  // Cabeceras de seguridad de la API (el HTML lo sirve nginx con las suyas).
+  app.disable('x-powered-by');
+  app.use((_req: unknown, res: any, next: () => void) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  });
+
   // Explicit, generous body-parser limits so reverse proxies + large uploads
   // don't get silently truncated. The real per-file cap lives in the
   // IMPORTANT: only parse JSON & urlencoded bodies when the content-type matches.
@@ -74,8 +86,11 @@ async function bootstrap() {
       { path: 'public/files/:id', method: RequestMethod.GET },
     ],
   });
+  if (process.env.NODE_ENV === 'production' && allowedOrigins().length === 0) {
+    logger.warn('CORS: no hay FRONT_URL / PUBLIC_URL / CORS_ORIGINS configurados; se acepta cualquier origen.');
+  }
   app.enableCors({
-    origin: true,
+    origin: corsOrigin,
     credentials: true,
     exposedHeaders: ['Content-Disposition'],
   });
@@ -90,8 +105,14 @@ async function bootstrap() {
   app.useStaticAssets(join(process.cwd(), 'uploads'), {
     prefix: '/uploads',
     setHeaders: (res, filePath) => {
-      if (/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(filePath)) {
+      // Nunca dejar que el navegador adivine el tipo, y solo las imágenes se muestran en línea:
+      // cualquier otro archivo (incluidos html/svg antiguos) se descarga en vez de ejecutarse.
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      if (isImagePath(filePath)) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        res.setHeader('Content-Disposition', 'attachment');
       }
     },
   });

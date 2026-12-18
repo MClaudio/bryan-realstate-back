@@ -10,6 +10,7 @@ import {
   ReplyAuditorAiService,
 } from '../ai/reply-auditor-ai.service';
 import { allowedHosts } from './allowed-hosts';
+import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
 import {
   detectHints,
   finalizeMessages,
@@ -246,7 +247,10 @@ export class ReplyAuditService {
       ...(input.facts ?? []),
       leadFacts,
       propertyFacts,
-      { empresa: settings?.companyWaNumber ?? null },
+      {
+        empresa: settings?.companyWaNumber ?? null,
+        whatsapp_url: continueOnWhatsappLink(settings?.companyWaNumber, lead?.refCode) ?? null,
+      },
       { dicho_antes: botSaid },
       ...(visit ? [{ visita_agendada: visit }] : []),
     ];
