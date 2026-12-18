@@ -130,6 +130,10 @@ export const renderReminderText = (
 export const renderFollowup = (name: string, interest: string) =>
   `Hola ${name}, ¿te sigue interesando ${interest}? Si quieres, te cuento las novedades o coordinamos una visita.`;
 
+/** Texto libre del seguimiento por Evolution (línea del asesor): en usted y sin emojis. */
+export const renderFollowupText = (now: Date, name: string | null, interest: string) =>
+  `${greetingForHour(now)}${name ? ` ${name}` : ''}, ¿le sigue interesando ${interest}? Si gusta, le cuento las novedades o coordinamos una visita.`;
+
 /** Primer nombre para el saludo; "cliente" si no hay (igual que en los avisos). */
 export const greetingName = (...names: (string | null | undefined)[]) =>
   names.map((n) => (n ?? '').trim().split(/\s+/)[0]).find(Boolean)?.slice(0, 60) || 'cliente';

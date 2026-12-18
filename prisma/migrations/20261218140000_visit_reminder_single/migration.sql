@@ -1,7 +1,6 @@
 -- Recordatorio único de visita: minutos configurables, línea según el canal y link de Maps.
 ALTER TABLE "lead_capture_settings"
   ADD COLUMN "reminder_minutes_before" INTEGER NOT NULL DEFAULT 60,
-  ADD COLUMN "reminder_whatsapp_line" "WhatsappLineCode",
   ADD COLUMN "reminder_other_channels_line" "WhatsappLineCode";
 
 ALTER TABLE "lead_capture_settings"

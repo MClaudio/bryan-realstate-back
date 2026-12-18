@@ -62,6 +62,8 @@ export class UpdateAgentSettingsDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(REMINDER_LINES) reminderOtherChannelsLine?: WhatsappLineCode | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(TEMPLATE_NAME, { message: 'Nombre de plantilla inválido (minúsculas, números y _)' }) reminderTemplateName?: string | null;
   @IsOptional() @IsBoolean() followupsEnabled?: boolean;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(REMINDER_LINES) followupWhatsappLine?: WhatsappLineCode | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(REMINDER_LINES) followupOtherChannelsLine?: WhatsappLineCode | null;
   @IsOptional() @IsInt() @Min(1) @Max(30) followupAfterDays?: number;
   @IsOptional() @IsInt() @Min(1) @Max(5) followupMax?: number;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(TEMPLATE_NAME, { message: 'Nombre de plantilla inválido (minúsculas, números y _)' }) followupTemplateName?: string | null;
