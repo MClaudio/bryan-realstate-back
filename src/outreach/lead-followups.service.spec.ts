@@ -1,4 +1,4 @@
-import { AlertsPreference, IdentityKind, MessageDirection, PropertyStatus, PropertyType } from '@prisma/client';
+import { AlertsPreference, IdentityKind, LeadChannel, MessageDirection, PropertyStatus, PropertyType } from '@prisma/client';
 import { LeadFollowupsService } from './lead-followups.service';
 
 const ec = (iso: string) => new Date(`${iso}-05:00`);
@@ -26,6 +26,8 @@ const makeWorld = (
     upcoming?: number;
     blacklisted?: boolean;
     quality?: string;
+    channel?: LeadChannel;
+    evolution?: unknown;
   } = {},
 ) => {
   const prisma = {
@@ -53,13 +55,27 @@ const makeWorld = (
     },
     leadEvent: { count: jest.fn(async () => opts.done ?? 0) },
     appointment: { count: jest.fn(async () => opts.upcoming ?? 0) },
+    conversation: { findFirst: jest.fn(async () => ({ channel: opts.channel ?? LeadChannel.WHATSAPP_CLOUD })) },
   };
   const n8n = { call: jest.fn(async () => ({ ok: true, data: { ok: true, messageId: 'wamid.9' } })) };
   const core = { addEvent: jest.fn(async () => ({})), notifyOwnerOrAdmins: jest.fn(async () => undefined) };
   const guard = { isBlacklisted: jest.fn(async () => !!opts.blacklisted) };
   const redis = { set: jest.fn(async () => 'OK'), del: jest.fn(async () => 1) };
-  const service = new LeadFollowupsService({ get: () => 'true' } as never, prisma as never, n8n as never, core as never, guard as never, redis as never);
-  return { service, prisma, n8n, core };
+  const lines = { byCode: jest.fn(async (code: string) => ({ code, isActive: true, evolutionInstance: 'asesor' })) };
+  const evolution = { sendText: jest.fn(async () => opts.evolution ?? { ok: true, messageId: 'EVO9' }) };
+  const evolutionProcessor = { registerOutbound: jest.fn(async () => ({ registered: true })) };
+  const service = new LeadFollowupsService(
+    { get: () => 'true' } as never,
+    prisma as never,
+    n8n as never,
+    core as never,
+    guard as never,
+    redis as never,
+    lines as never,
+    evolution as never,
+    evolutionProcessor as never,
+  );
+  return { service, prisma, n8n, core, evolution, evolutionProcessor };
 };
 
 describe('LeadFollowupsService (BRE-43)', () => {
@@ -132,5 +148,38 @@ describe('LeadFollowupsService (BRE-43)', () => {
     const w = makeWorld([baseLead({ property: { code: 'COD-9', propertyType: PropertyType.Casa, isPublic: true, status: PropertyStatus.Vendido, deletedAt: null, city: null } })]);
     await w.service.run(NOW);
     expect(w.n8n.call).toHaveBeenCalledWith('bre-43-seguimiento-lead', expect.objectContaining({ bodyParams: ['Ana', 'encontrar tu propiedad'] }), 30_000);
+  });
+
+  it('lead que escribió por la línea del asesor: texto libre por Evolution, sin plantilla ni botones', async () => {
+    const w = makeWorld([baseLead()], { channel: LeadChannel.WHATSAPP_ASESOR });
+    await expect(w.service.run(NOW)).resolves.toMatchObject({ sent: 1 });
+    expect(w.n8n.call).not.toHaveBeenCalled();
+    expect(w.evolution.sendText).toHaveBeenCalledWith(
+      'asesor',
+      '+593991234567',
+      'Buenos días Ana, ¿le sigue interesando el terreno en Paute? Si gusta, le cuento las novedades o coordinamos una visita.',
+    );
+    expect(w.evolutionProcessor.registerOutbound).toHaveBeenCalledWith(expect.objectContaining({ senderType: 'BOT', messageId: 'EVO9' }));
+    expect(w.core.addEvent).toHaveBeenCalledWith('lead-1', 'seguimiento', expect.objectContaining({ linea: 'ASESOR', ok: true }), 'sistema');
+  });
+
+  it('el admin puede fijar la línea de los leads de WhatsApp (EMPRESA → ASESOR)', async () => {
+    const w = makeWorld([baseLead()], { channel: LeadChannel.WHATSAPP_CLOUD, settings: { followupWhatsappLine: 'ASESOR' } });
+    await w.service.run(NOW);
+    expect(w.n8n.call).not.toHaveBeenCalled();
+    expect(w.evolution.sendText).toHaveBeenCalledTimes(1);
+  });
+
+  it('Messenger/Instagram con la línea desactivada (por defecto): no se envía', async () => {
+    const w = makeWorld([baseLead()], { channel: LeadChannel.INSTAGRAM });
+    await expect(w.service.run(NOW)).resolves.toMatchObject({ sent: 0, canal_sin_linea: 1 });
+    expect(w.n8n.call).not.toHaveBeenCalled();
+    expect(w.evolution.sendText).not.toHaveBeenCalled();
+  });
+
+  it('Messenger/Instagram con la línea elegida: sale por esa línea', async () => {
+    const w = makeWorld([baseLead()], { channel: LeadChannel.MESSENGER, settings: { followupOtherChannelsLine: 'EMPRESA' } });
+    await expect(w.service.run(NOW)).resolves.toMatchObject({ sent: 1 });
+    expect(w.n8n.call).toHaveBeenCalledTimes(1);
   });
 });

@@ -1247,6 +1247,9 @@ model LeadCaptureSettings {
   followupAfterDays   Int        @default(3) @map("followup_after_days")
   followupMax         Int        @default(2) @map("followup_max")
   followupTemplateName String?   @default("seguimiento_interes") @map("followup_template_name")
+  /// Línea del seguimiento para leads de WhatsApp (null = la misma por la que escribió) y para otros canales (null = desactivado)
+  followupWhatsappLine WhatsappLineCode? @map("followup_whatsapp_line")
+  followupOtherChannelsLine WhatsappLineCode? @map("followup_other_channels_line")
   createdAt           DateTime   @default(now()) @map("created_at")
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
