@@ -285,7 +285,7 @@ export class AgentCalendarService {
     return {
       ok: true,
       cita: { cuando: fmt(t), propiedad: code },
-      nota: 'Confirma la cita con calidez usando exactamente este día y hora. Luego usa pasar_a_vendedor con motivo "seguimiento de visita agendada".',
+      nota: 'Confirma la cita con calidez usando exactamente este día y hora. No uses pasar_a_vendedor: el equipo ya fue avisado y tú sigues atendiendo por si pregunta por otra propiedad.',
     };
   }
 
