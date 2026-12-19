@@ -3,7 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 import OpenAI from 'openai';
 import aiConfig from './ai.config';
 
-const SYSTEM_PROMPT = `Redactas el contenido de un aviso de WhatsApp de Brian Real Estate (Ecuador) para un cliente al que le podría interesar una propiedad recién publicada.
+const SYSTEM_PROMPT = `Redactas el contenido de un aviso de WhatsApp de Bryan Ulloa Real Estate (Ecuador) para un cliente al que le podría interesar una propiedad recién publicada.
 
 Reglas OBLIGATORIAS:
 - Usa SOLO los datos del JSON. No inventes ni supongas nada (ni distancias, ni vistas, ni financiamiento, ni "ideal para…" si no está en los datos).
