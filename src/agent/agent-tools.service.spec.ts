@@ -85,12 +85,18 @@ const makeWorld = (
       })),
     },
     property: {
-      findMany: jest.fn(async () => over.properties ?? []),
+      findMany: jest.fn(async ({ take }: { take?: number } = {}) =>
+        (over.properties ?? []).slice(0, take),
+      ),
+      count: jest.fn(async () => (over.properties ?? []).length),
       findFirst: jest.fn(async ({ where }: { where: { status?: unknown } }) =>
         typeof where.status === 'object'
           ? (over.unavailable ?? null)
           : ((over.properties ?? [])[0] ?? null),
       ),
+    },
+    city: {
+      findMany: jest.fn(async () => [{ name: 'Gualaceo' }, { name: 'Cuenca' }]),
     },
     lead: {
       updateMany: jest.fn(
@@ -433,6 +439,165 @@ describe('AgentToolsService: la propiedad presentada queda como propiedad de int
   });
 });
 
+describe('AgentToolsService.searchProperties: el cliente nombra un sector', () => {
+  const prop = (n: number, sector: string, over: Record<string, unknown> = {}) => ({
+    id: `p${n}`,
+    code: `C-${n}`,
+    status: 'Nuevo',
+    propertyType: 'Casa',
+    referenceSector: sector,
+    landArea: 200,
+    constructionArea: 150,
+    price: 100000,
+    hasBasicServices: false,
+    basicServices: [],
+    topography: 'Plano',
+    zone: 'Rural',
+    cityTime: 5,
+    publicShortDescription: null,
+    publicLongDescription: null,
+    locationUrl: null,
+    city: { name: 'Gualaceo' },
+    ...over,
+  });
+  const bullcay = prop(99, 'Sector Bullcay el Carmen', {
+    status: 'Vendido',
+    price: 245000,
+    publicShortDescription: 'Casa en venta en Sector Bullcay el Carmen. Precio: $245.000.',
+  });
+  const others = ['Quimzhi', 'Yucacay', 'Posadas del Sol', 'Coliseo', 'Capilla', 'Certag'].map(
+    (s, i) => prop(i + 1, s),
+  );
+
+  it.each(['bullcay', 'Bulcay', 'Bullcay el Carmen'])(
+    'vendida: "%s" devuelve el estado, sin precio ni descripción, y no queda como interés',
+    async (sector) => {
+      const { service, state } = makeWorld({ properties: [...others, bullcay] });
+      const res = await service.searchProperties(
+        { sector, tipo: 'casa', canton: 'Gualaceo', precioMax: 0 },
+        claims,
+      );
+      expect(res.propiedades).toEqual([]);
+      expect(res.no_disponibles).toEqual([
+        {
+          estado: 'vendida',
+          codigo: 'C-99',
+          tipo: 'Casa',
+          canton: 'Gualaceo',
+          sector: 'Sector Bullcay el Carmen',
+        },
+      ]);
+      expect(JSON.stringify(res)).not.toMatch(/245\.?000/);
+      expect(state.lead.propertyId).toBeNull();
+    },
+  );
+
+  it('disponible fuera de las 5 más recientes: aparece y queda como propiedad de interés', async () => {
+    const { service, state } = makeWorld({ properties: others });
+    const res = await service.searchProperties({ sector: 'Certag' }, claims);
+    expect(res.propiedades.map((p) => p.codigo)).toEqual(['C-6']);
+    expect(state.lead.propertyId).toBe('p6');
+  });
+
+  it('una vendida y otra disponible en el mismo sector: cada una en su lista, sin adivinar interés', async () => {
+    const { service, state } = makeWorld({
+      properties: [bullcay, prop(7, 'Bullcay')],
+    });
+    const res = await service.searchProperties({ sector: 'Bullcay', tipo: 'casa' }, claims);
+    expect(res.propiedades.map((p) => p.codigo)).toEqual(['C-7']);
+    expect(res.no_disponibles?.map((p) => p.codigo)).toEqual(['C-99']);
+    expect(state.lead.propertyId).toBeNull();
+  });
+
+  it('tipo y precio son preferencias: si no se cumplen, devuelve la del sector y lo avisa', async () => {
+    const { service, state } = makeWorld({ properties: others });
+    const res = await service.searchProperties(
+      { sector: 'Certag', tipo: 'terreno', precioMax: 50000 },
+      claims,
+    );
+    expect(res.propiedades.map((p) => p.codigo)).toEqual(['C-6']);
+    expect(res.nota).toContain('tipo');
+    expect(res.nota).toContain('presupuesto');
+    expect(state.lead.propertyId).toBeNull();
+  });
+
+  it('"casa" también encuentra una de tipo "Casa y terreno"', async () => {
+    const { service } = makeWorld({
+      properties: [
+        prop(1, 'Certag', { propertyType: 'Casa_y_terreno' }),
+        prop(2, 'Certag', { propertyType: 'Terreno' }),
+      ],
+    });
+    const res = await service.searchProperties({ sector: 'Certag', tipo: 'casa' });
+    expect(res.propiedades.map((p) => p.codigo)).toEqual(['C-1']);
+  });
+
+  it('coincidencia parcial: pide confirmarla y no queda como interés', async () => {
+    const { service, state } = makeWorld({ properties: others });
+    const res = await service.searchProperties({ sector: 'Certag Alto' }, claims);
+    expect(res.propiedades).toHaveLength(1);
+    expect(res.nota).toContain('confírmalo');
+    expect(state.lead.propertyId).toBeNull();
+  });
+
+  it('sin coincidencia: listas vacías y pide una referencia', async () => {
+    const { service } = makeWorld({ properties: others });
+    const res = await service.searchProperties({ sector: 'Pucaloma' }, claims);
+    expect(res).toMatchObject({ total: 0, propiedades: [], no_disponibles: [] });
+    expect(res.nota).toContain('referencia');
+  });
+
+  it('solo consulta ofertables, vendidas o en negociación (nunca en validación ni ocultas sin vender)', async () => {
+    const { service, prisma } = makeWorld({ properties: others });
+    await service.searchProperties({ sector: 'Certag' });
+    expect(prisma.property.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [
+            { isPublic: true, isActive: true, deletedAt: null, botEnabled: true, status: 'Nuevo' },
+            { deletedAt: null, botEnabled: true, status: { in: ['Vendido', 'Negociacion'] } },
+          ],
+        },
+      }),
+    );
+  });
+
+  it('el modelo puso el sector en "canton": se busca como lugar', async () => {
+    const { service, prisma } = makeWorld({ properties: [bullcay] });
+    prisma.property.findMany.mockResolvedValueOnce([]);
+    prisma.property.count.mockResolvedValueOnce(0);
+    const res = await service.searchProperties({ canton: 'Bullcay' });
+    expect(res.no_disponibles).toHaveLength(1);
+  });
+
+  it('un cantón real sin resultados no se busca como lugar', async () => {
+    const { service, prisma } = makeWorld({ properties: [] });
+    const res = await service.searchProperties({ canton: 'Cuenca' });
+    expect(res.total).toBe(0);
+    expect(prisma.property.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('si en "sector" solo viene el cantón, busca por cantón', async () => {
+    const { service, prisma } = makeWorld({ properties: others });
+    await service.searchProperties({ sector: 'Gualaceo' });
+    expect(prisma.property.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          city: { name: { contains: 'Gualaceo', mode: 'insensitive' } },
+        }),
+      }),
+    );
+  });
+
+  it('sin sector y con más de 5: total real y aviso de que hay más', async () => {
+    const { service } = makeWorld({ properties: others });
+    const res = await service.searchProperties({ tipo: 'casa' });
+    expect(res).toMatchObject({ total: 6, mostradas: 5 });
+    expect(res.nota).toContain('Hay más');
+    expect(res.nota).not.toContain('confirmado');
+  });
+});
+
 describe('AgentToolsService: nombre y WhatsApp en dos mensajes (Messenger/Instagram)', () => {
   const messenger = {
     kind: IdentityKind.MESSENGER_PSID,
@@ -513,11 +678,25 @@ describe('AgentToolsService.handoff', () => {
     );
     expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith(
       'user-1',
-      'El asistente pasó la conversación a un asesor',
+      'El asistente necesita que revises una conversación',
       expect.stringContaining('cita dada por hecha'),
       expect.anything(),
       { push: true },
     );
+  });
+
+  it('avisa pero NO pausa al asistente: sigue atendiendo hasta que responda un asesor', async () => {
+    const { service, prisma } = makeWorld();
+    const res = await service.handoff(claims, 'queja');
+    const writes = JSON.stringify(
+      Object.values(prisma).flatMap((model) =>
+        Object.values(model as object).flatMap(
+          (fn) => (fn as jest.Mock).mock?.calls ?? [],
+        ),
+      ),
+    );
+    expect(writes).not.toContain('botPaused');
+    expect(res.nota_interna).toContain('El asistente sigue activo');
   });
 
   it('con dato sensible no copia la respuesta', async () => {
@@ -544,7 +723,19 @@ describe('AgentToolsService.handoff', () => {
 
   it('sin respuesta al cliente: queda como pendiente de responder, con la pregunta exacta', async () => {
     const { service, core } = makeWorld();
-    const res = await service.handoff(claims, 'junta de agua', undefined, true);
+    const res = await service.handoff(
+      { ...claims, mids: ['m1', 'm2'] },
+      'junta de agua',
+      undefined,
+      true,
+    );
+    // Los mensajes del turno quedan anotados, para no volver a presentárselos al asistente.
+    expect(core.addEvent).toHaveBeenCalledWith(
+      'lead-1',
+      'traspaso',
+      expect.objectContaining({ sinRespuesta: true, mensajes: ['m1', 'm2'] }),
+      'bot',
+    );
     expect(res.nota_interna).toContain('PENDIENTE DE RESPONDER');
     expect(res.nota_interna).toContain('«¿de qué junta es el agua?»');
     expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith(

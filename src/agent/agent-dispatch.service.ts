@@ -10,7 +10,6 @@ import {
   AppointmentStatus,
   IdentityKind,
   LeadChannel,
-  MessageDirection,
   MessageSender,
   WhatsappLineCode,
 } from '@prisma/client';
@@ -34,6 +33,11 @@ import {
 } from './client-profile';
 import { allowedHosts } from './allowed-hosts';
 import { FALLBACK_HISTORY_NOTE, isFallbackMessage } from './fallback-message';
+import {
+  PENDING_ADVISOR_NOTE,
+  silencedMessageIds,
+  splitPending,
+} from './pending-messages';
 import { whenLabel } from '../outreach/outreach-rules';
 import { sharedPostNote } from '../lead-capture/shared-post.service';
 import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
@@ -196,15 +200,18 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
     if (!decision.reply) return null;
 
     const history = [...conversation.messages].reverse();
-    const lastOut = [...history]
-      .reverse()
-      .find((m) => m.direction === MessageDirection.OUT);
-    const pending = history.filter(
-      (m) =>
-        m.direction === MessageDirection.IN &&
-        (!lastOut || m.sentAt > lastOut.sentAt),
+    // Preguntas que el asistente dejó a un asesor sin responder: no se le vuelven a presentar.
+    const handoffs = await this.prisma.leadEvent.findMany({
+      where: { leadId: lead.id, type: 'traspaso' },
+      orderBy: { createdAt: 'desc' },
+      take: HISTORY_SIZE,
+      select: { detail: true },
+    });
+    const { pending, waitingAdvisor } = splitPending(
+      history,
+      silencedMessageIds(handoffs),
     );
-    if (!pending.length) return null; // ya se respondió todo
+    if (!pending.length) return null; // ya se respondió todo, o lo que queda le toca a un asesor
 
     const settings = await this.prisma.leadCaptureSettings.findFirst();
     const property = lead.property?.code
@@ -249,6 +256,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         this.config.get<string>('N8N_JWT_SECRET') ?? '',
         lead.id,
         conversation.id,
+        pending.map((m) => m.id),
       ),
       now: new Date().toISOString(),
       channel: {
@@ -331,7 +339,10 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           m.senderType === MessageSender.BOT &&
           isFallbackMessage(m.content, settings?.guideMessages)
             ? `${FALLBACK_HISTORY_NOTE} ${m.content ?? ''}`
-            : (m.content ?? '') + sharedPostNote(m.attachments, lead.propertyId),
+            : (waitingAdvisor.has(m.id)
+                ? PENDING_ADVISOR_NOTE
+                : (m.content ?? '')) +
+              sharedPostNote(m.attachments, lead.propertyId),
         sentAt: m.sentAt,
       })),
       lastBotMessage:

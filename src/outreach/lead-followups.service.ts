@@ -7,6 +7,7 @@ import {
   IdentityKind,
   LeadStage,
   MessageDirection,
+  MessageSender,
   Prisma,
   PropertyStatus,
   WhatsappLineCode,
@@ -158,6 +159,23 @@ export class LeadFollowupsService {
     return outcome;
   }
 
+  /**
+   * El asistente avisó a un asesor (oferta, queja, dato que falta) y nadie del equipo ha escrito desde entonces.
+   * El traspaso no pausa al asistente, así que se mira el historial. "Reactivar" en la plataforma lo da por atendido.
+   */
+  private async awaitingAdvisor(leadId: string): Promise<boolean> {
+    const last = await this.prisma.leadEvent.findFirst({
+      where: { leadId, type: { in: ['traspaso', 'bot_reactivado'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { type: true, createdAt: true },
+    });
+    if (last?.type !== 'traspaso') return false;
+    const answered = await this.prisma.message.count({
+      where: { conversation: { leadId }, senderType: MessageSender.AGENT, sentAt: { gt: last.createdAt } },
+    });
+    return answered === 0;
+  }
+
   private async evaluate(lead: LeadRow, now: Date, opts: FollowupOpts): Promise<FollowupOutcome> {
     // 1) Solo si el último mensaje fue nuestro: si el cliente escribió y nadie respondió, no es "frío".
     const last = await this.prisma.message.findFirst({
@@ -187,7 +205,7 @@ export class LeadFollowupsService {
     const who = [lead.firstName, lead.lastName].filter(Boolean).join(' ') || lead.identity.displayName || lead.identity.externalId;
 
     // 4) Lo atiende un asesor: se le recuerda a él, no se escribe al cliente.
-    if (lead.botPaused) {
+    if (lead.botPaused || (await this.awaitingAdvisor(lead.id))) {
       await this.prisma.lead.update({ where: { id: lead.id }, data: { followupSentAt: now } });
       await this.core.addEvent(lead.id, 'seguimiento_asesor', { dias: opts.days, numero: done + 1 }, 'sistema');
       await this.core.notifyOwnerOrAdmins(

@@ -110,3 +110,31 @@ describe('CaptureCoreService.ensureLead (sin leads duplicados)', () => {
     expect(leads).toHaveLength(2);
   });
 });
+
+describe('CaptureCoreService.pauseConversation', () => {
+  const build = (count: number) => {
+    const prisma = {
+      conversation: { updateMany: jest.fn(async () => ({ count })) },
+      leadEvent: { create: jest.fn(async () => ({})) },
+    };
+    return { prisma, core: new CaptureCoreService(prisma as never, {} as never) };
+  };
+
+  it('pausa y deja el motivo en el historial del lead', async () => {
+    const { core, prisma } = build(1);
+    await expect(core.pauseConversation('c1', 'l1', 'asesor_chatwoot')).resolves.toBe(true);
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'c1', botPaused: false },
+      data: { botPaused: true },
+    });
+    expect(prisma.leadEvent.create).toHaveBeenCalledWith({
+      data: { leadId: 'l1', type: 'bot_pausado', detail: { motivo: 'asesor_chatwoot' }, actor: 'sistema' },
+    });
+  });
+
+  it('si ya estaba pausada no repite el evento', async () => {
+    const { core, prisma } = build(0);
+    await expect(core.pauseConversation('c1', 'l1', 'asesor_whatsapp')).resolves.toBe(false);
+    expect(prisma.leadEvent.create).not.toHaveBeenCalled();
+  });
+});

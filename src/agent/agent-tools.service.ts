@@ -35,6 +35,7 @@ import {
   sanitizePreferences,
   upsertAssistantBlock,
 } from './client-profile';
+import { placeTokens, searchByPlace } from './place-search';
 import { TYPE_LABEL } from './property-labels';
 import { AppointmentAdvisorNoticesService } from '../outreach/appointment-advisor-notices.service';
 import { toE164 } from '../lead-capture/utils/phone';
@@ -81,6 +82,48 @@ const toPublic = (p: PublicProperty) => ({
   minutos_al_centro: p.cityTime ?? null,
   descripcion: p.publicShortDescription ?? null,
 });
+
+/** Vendidas o en negociación. No exige que sean públicas: al venderse se suelen ocultar. */
+const UNAVAILABLE_PROPERTY: Prisma.PropertyWhereInput = {
+  deletedAt: null,
+  botEnabled: true,
+  status: { in: [PropertyStatus.Vendido, PropertyStatus.Negociacion] },
+};
+
+/** Lo que el LLM ve de una que ya no está a la venta: sin precio, descripción ni ubicación. */
+const toUnavailable = (
+  p: Pick<
+    PublicProperty,
+    'code' | 'propertyType' | 'referenceSector' | 'city'
+  > & { status: PropertyStatus },
+) => ({
+  estado: p.status === PropertyStatus.Vendido ? 'vendida' : 'en_negociacion',
+  codigo: p.code,
+  tipo: TYPE_LABEL[p.propertyType],
+  canton: p.city?.name ?? null,
+  sector: p.referenceSector ?? null,
+});
+
+const MAX_RESULTS = 5;
+
+export interface PropertySearchResult {
+  total: number;
+  mostradas: number;
+  propiedades: ReturnType<typeof toPublic>[];
+  /** Solo al buscar por un lugar. */
+  no_disponibles?: ReturnType<typeof toUnavailable>[];
+  nota: string;
+}
+
+/** Tipos que el cliente suele llamar igual (solo para preferir dentro de un lugar). */
+const SIMILAR_TYPES: Record<PropertyType, PropertyType[]> = {
+  Casa: [PropertyType.Casa, PropertyType.Casa_y_terreno],
+  Casa_y_terreno: [PropertyType.Casa_y_terreno, PropertyType.Casa],
+  Terreno: [PropertyType.Terreno, PropertyType.Lote],
+  Lote: [PropertyType.Lote, PropertyType.Terreno],
+  Departamento: [PropertyType.Departamento],
+  Finca: [PropertyType.Finca],
+};
 
 const parseType = (raw?: string | null): PropertyType | null => {
   const t = normalizeText(raw ?? '');
@@ -156,21 +199,31 @@ export class AgentToolsService {
     input: {
       tipo?: string;
       canton?: string;
+      /** Lugar que nombró el cliente: también encuentra las vendidas o en negociación. */
+      sector?: string;
       precioMax?: number;
       precioMin?: number;
     },
     claims?: ConversationClaims,
-  ) {
+  ): Promise<PropertySearchResult> {
+    let canton = input.canton?.trim() || '';
+    let cities: string[] | null = null;
+    if (input.sector?.trim()) {
+      cities = await this.cityNames();
+      const tokens = placeTokens(input.sector, cities);
+      if (tokens.length)
+        return this.searchByPlaceName(tokens, { ...input, canton }, claims);
+      // Solo nombró el cantón: es una búsqueda normal.
+      const said = normalizeText(input.sector);
+      canton ||= cities.find((c) => said.includes(normalizeText(c))) ?? '';
+    }
+
     const type = parseType(input.tipo);
     const where: Prisma.PropertyWhereInput = {
       ...OFFERABLE_PROPERTY,
       ...(type ? { propertyType: type } : {}),
-      ...(input.canton
-        ? {
-            city: {
-              name: { contains: input.canton.trim(), mode: 'insensitive' },
-            },
-          }
+      ...(canton
+        ? { city: { name: { contains: canton, mode: 'insensitive' } } }
         : {}),
       ...(input.precioMax || input.precioMin
         ? {
@@ -181,21 +234,140 @@ export class AgentToolsService {
           }
         : {}),
     };
-    const rows = await this.prisma.property.findMany({
-      where,
-      select: PUBLIC_PROPERTY_SELECT,
-      orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
-      take: 5,
-    });
+    const [rows, total] = await Promise.all([
+      this.prisma.property.findMany({
+        where,
+        select: PUBLIC_PROPERTY_SELECT,
+        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+        take: MAX_RESULTS,
+      }),
+      this.prisma.property.count({ where }),
+    ]);
+    if (!total && canton) {
+      // El modelo pudo poner el sector en "canton" ("Bullcay").
+      const tokens = placeTokens(canton, cities ?? (await this.cityNames()));
+      if (tokens.length)
+        return this.searchByPlaceName(tokens, { ...input, canton: '' }, claims);
+    }
     // Una sola opción: es la que el asistente le va a presentar. Con varias no se adivina.
-    if (claims && rows.length === 1)
+    if (claims && total === 1 && rows.length === 1)
       await this.rememberInterest(claims, rows[0], 'busqueda');
     return {
-      total: rows.length,
+      total,
+      mostradas: rows.length,
       propiedades: rows.map(toPublic),
-      nota: rows.length
-        ? 'Usa solo estos datos. Si falta un dato, di que no lo tienes confirmado.'
-        : 'No hay propiedades disponibles con esos filtros. No inventes alternativas.',
+      nota: !total
+        ? 'No hay propiedades disponibles con esos filtros. No inventes alternativas.'
+        : total > rows.length
+          ? 'Usa solo estos datos. Hay más propiedades que no se muestran: si el cliente nombró un sector o una referencia, vuelve a buscar con "sector" antes de responder; que no esté en esta lista no significa que no exista.'
+          : 'Usa solo estos datos. Si el cliente nombró un sector o una referencia que no está aquí, vuelve a buscar con "sector" antes de responder.',
+    };
+  }
+
+  private async cityNames(): Promise<string[]> {
+    const cities = await this.prisma.city.findMany({ select: { name: true } });
+    return cities.map((c) => c.name);
+  }
+
+  /**
+   * Propiedades del lugar que nombró el cliente. Tipo, cantón y precio son preferencias: si ninguna los cumple se
+   * devuelven igual y la nota lo dice, para no negar una propiedad que sí existe.
+   */
+  private async searchByPlaceName(
+    tokens: string[],
+    input: {
+      tipo?: string;
+      canton?: string;
+      precioMax?: number;
+      precioMin?: number;
+    },
+    claims?: ConversationClaims,
+  ): Promise<PropertySearchResult> {
+    const rows = await this.prisma.property.findMany({
+      where: { OR: [OFFERABLE_PROPERTY, UNAVAILABLE_PROPERTY] },
+      select: { ...PUBLIC_PROPERTY_SELECT, status: true },
+      orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+    });
+    let hits = searchByPlace(tokens, rows, (p) => ({
+      sector: p.referenceSector,
+      texts: [p.publicShortDescription, p.publicLongDescription],
+    }));
+    const partial = hits.some((h) => h.match === 'parcial');
+
+    const relaxed: string[] = [];
+    const prefer = (
+      list: typeof hits,
+      label: string,
+      test: (p: (typeof rows)[number]) => boolean,
+    ) => {
+      const kept = list.filter((h) => test(h.row));
+      if (kept.length || !list.length) return kept;
+      relaxed.push(label);
+      return list;
+    };
+    const type = parseType(input.tipo);
+    if (type)
+      hits = prefer(hits, 'tipo', (p) =>
+        SIMILAR_TYPES[type].includes(p.propertyType),
+      );
+    const canton = normalizeText(input.canton ?? '');
+    if (canton)
+      hits = prefer(hits, 'cantón', (p) =>
+        normalizeText(p.city?.name ?? '').includes(canton),
+      );
+
+    const isUnavailable = (p: (typeof rows)[number]) =>
+      p.status === PropertyStatus.Vendido ||
+      p.status === PropertyStatus.Negociacion;
+    const unavailable = hits.filter((h) => isUnavailable(h.row));
+    let available = hits.filter((h) => !isUnavailable(h.row));
+    const { precioMax, precioMin } = input;
+    if (precioMax || precioMin)
+      available = prefer(
+        available,
+        'presupuesto',
+        (p) =>
+          (!precioMax || Number(p.price) <= precioMax) &&
+          (!precioMin || Number(p.price) >= precioMin),
+      );
+
+    // Solo si no hay duda de cuál es. Una que ya no está a la venta nunca queda como interés.
+    if (
+      claims &&
+      available.length === 1 &&
+      !unavailable.length &&
+      !partial &&
+      !relaxed.length
+    )
+      await this.rememberInterest(claims, available[0].row, 'busqueda');
+
+    const nota = hits.length
+      ? [
+          'Usa solo estos datos.',
+          partial
+            ? 'El lugar coincide solo en parte: confírmalo con el cliente ("¿Sería la propiedad en [sector]?") antes de dar datos.'
+            : null,
+          relaxed.length
+            ? `Ninguna de ese lugar cumple lo que pidió en: ${relaxed.join(', ')}. No digas que lo cumple.`
+            : null,
+          unavailable.length
+            ? 'Las de "no_disponibles" ya no están a la venta: si pregunta por una de ellas, díselo según su estado (vendida o en_negociacion), sin precio, y ofrécele buscar otra parecida. No agendes visitas a esas.'
+            : null,
+          available.length > MAX_RESULTS || unavailable.length > MAX_RESULTS
+            ? 'Hay más en ese lugar que no se muestran: pregunta un detalle para ubicarla.'
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : 'Ninguna propiedad coincide con ese lugar. Si pregunta por una propiedad concreta, no digas que no existe, que no la tienes ni que no la vendemos: pídele UNA vez la publicación o una referencia más exacta; si ya se la pediste, usa pasar_a_vendedor con sinRespuesta = true y el motivo "no encuentro la propiedad: [lo que dijo]". Si solo busca comprar en esa zona, dile que por el momento no hay propiedades disponibles ahí y ofrécele avisarle o buscar en otro sector.';
+    return {
+      total: available.length,
+      mostradas: Math.min(available.length, MAX_RESULTS),
+      propiedades: available.slice(0, MAX_RESULTS).map((h) => toPublic(h.row)),
+      no_disponibles: unavailable
+        .slice(0, MAX_RESULTS)
+        .map((h) => toUnavailable(h.row)),
+      nota,
     };
   }
 
@@ -250,10 +422,8 @@ export class AgentToolsService {
   private async unavailableProperty(code: string) {
     const p = await this.prisma.property.findFirst({
       where: {
+        ...UNAVAILABLE_PROPERTY,
         code: { equals: code.trim(), mode: 'insensitive' },
-        deletedAt: null,
-        botEnabled: true,
-        status: { in: [PropertyStatus.Vendido, PropertyStatus.Negociacion] },
       },
       select: {
         code: true,
@@ -266,11 +436,7 @@ export class AgentToolsService {
     if (!p) return null;
     return {
       encontrada: true,
-      estado: p.status === PropertyStatus.Vendido ? 'vendida' : 'en_negociacion',
-      codigo: p.code,
-      tipo: TYPE_LABEL[p.propertyType],
-      canton: p.city?.name ?? null,
-      sector: p.referenceSector ?? null,
+      ...toUnavailable(p),
       nota: 'Ya no está disponible: díselo al cliente, no agendes visitas a esta propiedad y ofrécele buscar otra parecida.',
     };
   }
@@ -750,7 +916,8 @@ export class AgentToolsService {
   // ── Traspaso a un asesor ───────────────────────────────────────────────────────────────
 
   /**
-   * Pasa la conversación a un asesor. `blocked` viene cuando el traspaso lo causó una respuesta bloqueada por el
+   * Avisa a un asesor para que continúe. NO pausa al asistente: sigue atendiendo hasta que el asesor responda en
+   * el chat o alguien lo pause. `blocked` viene cuando el traspaso lo causó una respuesta bloqueada por el
    * auditor: la nota interna y el aviso llevan el motivo real (y lo que el asistente quería responder, salvo que
    * tuviera datos sensibles).
    */
@@ -763,23 +930,20 @@ export class AgentToolsService {
   ) {
     const lead = await this.loadLead(claims);
     const context = await this.lastClientMessage(claims);
-    await this.prisma.$transaction([
-      this.prisma.lead.update({
-        where: { id: lead.id },
-        data: { botPaused: true },
-      }),
-      this.prisma.conversation.update({
-        where: { id: claims.cid },
-        data: { botPaused: true },
-      }),
-    ]);
     if (blocked?.reason) reason = 'el asistente no pudo enviar su respuesta';
     await this.core.addEvent(
       lead.id,
       'traspaso',
       {
         motivo: reason,
-        ...(silent ? { sinRespuesta: true, pregunta: context.text } : {}),
+        ...(silent
+          ? {
+              sinRespuesta: true,
+              pregunta: context.text,
+              // El asistente sigue activo: estos mensajes no se le vuelven a presentar (pending-messages.ts).
+              mensajes: claims.mids ?? [],
+            }
+          : {}),
         ...(blocked?.reason ? { bloqueo: blocked.reason } : {}),
       },
       'bot',
@@ -814,6 +978,7 @@ export class AgentToolsService {
       lead.property
         ? `Propiedad: ${lead.property.code} (${TYPE_LABEL[lead.property.propertyType]}${lead.property.city ? `, ${lead.property.city.name}` : ''})`
         : null,
+      'El asistente sigue activo. Si respondes en este chat, se pausa.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -824,7 +989,7 @@ export class AgentToolsService {
       silent
         ? 'Cliente pendiente de responder'
         : blocked?.reason
-          ? 'El asistente pasó la conversación a un asesor'
+          ? 'El asistente necesita que revises una conversación'
           : 'Cliente pide hablar con un asesor',
       `${who} (${phone}): ${blocked?.reason ?? reason}${question}${lead.property ? ` · ${lead.property.code}` : ''}${warning ? ` · ${warning}` : ''}`,
       lead,

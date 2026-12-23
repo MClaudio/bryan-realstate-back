@@ -262,6 +262,11 @@ describe('LeadsService.remove', () => {
     expect(prisma.lead.delete).toHaveBeenCalledWith({
       where: { id: 'lead-1' },
     });
+    // La conversación queda: si la persona vuelve a escribir, su lead nuevo no nace pausado.
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+      where: { leadId: 'lead-1' },
+      data: { botPaused: false },
+    });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
@@ -311,5 +316,127 @@ describe('LeadsService: propiedad de interés a mano', () => {
     )[0].where;
     expect(where).toMatchObject({ deletedAt: null });
     expect(JSON.stringify(where.OR)).toContain('gualaceo');
+  });
+});
+
+describe('LeadsService: chats que lleva un asesor', () => {
+  const at = (hhmm: string) => new Date(`2026-12-23T${hhmm}:00Z`);
+  const row = (leadId: string, over: Record<string, unknown> = {}) => ({
+    leadId,
+    paused: true,
+    lastClientAt: at('10:00'),
+    burstStartAt: at('10:00'),
+    lastAgentAt: null,
+    lastReactivatedAt: null,
+    lastBotBeforePauseAt: null,
+    lastHandoffAt: null,
+    clientMessage: '¿Tiene escrituras?',
+    channel: LeadChannel.WHATSAPP_CLOUD,
+    chatwootConversationId: 7,
+    ...over,
+  });
+
+  const makeQueue = (
+    rows: ReturnType<typeof row>[],
+    visible = rows.map((r) => r.leadId),
+  ) => {
+    const lead = (id: string) => ({
+      ...baseLead,
+      id,
+      botPaused: false,
+      firstContactAt: at('08:00'),
+      firstResponseAt: null,
+      lastMessageAt: at('12:00'),
+      client: null,
+      conversations: id === 'con-asesor' ? [{ id: 'c1' }] : [],
+    });
+    const prisma = {
+      $queryRaw: jest.fn(async () => rows),
+      lead: {
+        findMany: jest.fn(async (_args: { where: unknown }) =>
+          visible.map(lead),
+        ),
+        count: jest.fn(async () => visible.length),
+      },
+      message: { findMany: jest.fn(async () => []) },
+      leadEvent: {
+        findMany: jest.fn(async () => [
+          {
+            leadId: 'traspaso',
+            detail: { motivo: 'dato que falta', pregunta: '¿Hay riego?' },
+          },
+        ]),
+      },
+      leadCaptureSettings: {
+        findFirst: jest.fn(async () => ({
+          chatwootBaseUrl: 'https://chat.example.com/',
+          chatwootAccountId: 2,
+        })),
+      },
+    };
+    const service = new LeadsService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    return { service, prisma };
+  };
+
+  it('separa pendientes de contestados y pone primero el mensaje más reciente', async () => {
+    const { service } = makeQueue([
+      row('antiguo'),
+      row('contestado', { lastAgentAt: at('10:30') }),
+      row('reciente', { lastClientAt: at('11:00'), burstStartAt: at('11:00') }),
+    ]);
+    const res = await service.humanQueue({});
+    expect(res.pending.map((i) => i.id)).toEqual(['reciente', 'antiguo']);
+    expect(res.answered.map((i) => i.id)).toEqual(['contestado']);
+    expect([res.pendingCount, res.answeredCount]).toEqual([2, 1]);
+    expect(res.pending[0]).toMatchObject({
+      waitingSince: at('11:00'),
+      clientMessage: '¿Tiene escrituras?',
+      chatwootUrl: 'https://chat.example.com/app/accounts/2/conversations/7',
+    });
+  });
+
+  it('un traspaso sin contestar sale pendiente con el asistente activo, su motivo y la pregunta', async () => {
+    const { service } = makeQueue([
+      row('traspaso', { paused: false, lastHandoffAt: at('10:01') }),
+    ]);
+    const res = await service.humanQueue({});
+    expect(res.pending[0]).toMatchObject({
+      botPaused: false,
+      handoff: { reason: 'dato que falta', question: '¿Hay riego?' },
+    });
+  });
+
+  it('un traspaso ya resuelto en Chatwoot, con el asistente activo, no aparece', async () => {
+    const { service } = makeQueue([
+      row('resuelto', {
+        paused: false,
+        lastHandoffAt: at('10:01'),
+        lastClientAt: null,
+      }),
+    ]);
+    const res = await service.humanQueue({});
+    expect([res.pendingCount, res.answeredCount]).toEqual([0, 0]);
+  });
+
+  it('respeta los filtros: solo cuenta los leads que cumplen la búsqueda', async () => {
+    const { service, prisma } = makeQueue([row('a'), row('b')], ['b']);
+    const res = await service.humanQueue({ assignedUserId: 'none' });
+    expect(res.pending.map((i) => i.id)).toEqual(['b']);
+    expect(res.pendingCount).toBe(1);
+    expect(prisma.lead.findMany.mock.calls[0][0].where).toEqual({
+      AND: [{ assignedUserId: null }, { id: { in: ['a', 'b'] } }],
+    });
+  });
+
+  it('la lista marca "humano" también cuando la pausa está en la conversación', async () => {
+    const { service } = makeQueue([], ['con-asesor', 'con-bot']);
+    const { items } = await service.list({});
+    expect(items.map((i) => i.botPaused)).toEqual([true, false]);
+    expect(items[0]).not.toHaveProperty('conversations');
   });
 });

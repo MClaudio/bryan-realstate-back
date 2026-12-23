@@ -49,6 +49,12 @@ export interface AddMessageInput {
   sentAt: Date;
 }
 
+/** Por qué se pausó el asistente sin que nadie usara "Pausar asistente". Se muestra en el historial del lead. */
+export type PauseReason =
+  | 'asesor_chatwoot'
+  | 'asesor_whatsapp'
+  | 'etiqueta_humano';
+
 /** Operaciones comunes de captación: persona, lead, conversación y mensajes (todas idempotentes). */
 @Injectable()
 export class CaptureCoreService {
@@ -193,6 +199,25 @@ export class CaptureCoreService {
         actor,
       },
     });
+  }
+
+  /**
+   * Pausa al asistente en una conversación y lo deja escrito en el historial del lead. Si ya estaba pausada no
+   * hace nada, así que varios mensajes seguidos de un asesor dejan un solo evento.
+   */
+  async pauseConversation(
+    conversationId: string,
+    leadId: string | null,
+    motivo: PauseReason,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.conversation.updateMany({
+      where: { id: conversationId, botPaused: false },
+      data: { botPaused: true },
+    });
+    if (!count) return false;
+    if (leadId)
+      await this.addEvent(leadId, 'bot_pausado', { motivo }, 'sistema');
+    return true;
   }
 
   async upsertConversation(input: {
