@@ -73,7 +73,13 @@ const makeWorld = (
         }
       : over.message;
   const prisma = {
-    message: { findUnique: jest.fn(async () => message) },
+    message: {
+      findUnique: jest.fn(async () => message),
+      findFirst: jest.fn(async () => ({
+        content: '¿de qué junta es el agua?',
+        conversation: { channel: 'WHATSAPP_ASESOR' },
+      })),
+    },
     property: {
       findMany: jest.fn(async () => over.properties ?? []),
       findFirst: jest.fn(async () => (over.properties ?? [])[0] ?? null),
@@ -470,6 +476,7 @@ describe('AgentToolsService.handoff', () => {
       'El asistente pasó la conversación a un asesor',
       expect.stringContaining('cita dada por hecha'),
       expect.anything(),
+      { push: true },
     );
   });
 
@@ -491,6 +498,41 @@ describe('AgentToolsService.handoff', () => {
       'Cliente pide hablar con un asesor',
       expect.any(String),
       expect.anything(),
+      { push: true },
     );
+  });
+
+  it('sin respuesta al cliente: queda como pendiente de responder, con la pregunta exacta', async () => {
+    const { service, core } = makeWorld();
+    const res = await service.handoff(claims, 'junta de agua', undefined, true);
+    expect(res.nota_interna).toContain('PENDIENTE DE RESPONDER');
+    expect(res.nota_interna).toContain('«¿de qué junta es el agua?»');
+    expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith(
+      'user-1',
+      'Cliente pendiente de responder',
+      expect.stringContaining('¿de qué junta es el agua?'),
+      expect.anything(),
+      { push: true },
+    );
+  });
+
+  it('pide un número: sin aviso entregado no se comparte', async () => {
+    const { service, prisma, core } = makeWorld();
+    (prisma as any).configuration = { findFirst: jest.fn().mockResolvedValue({ phone: '0999999999' }) };
+    (core as any).notifyOwnerOrAdmins = jest.fn().mockResolvedValue(false);
+    const res = await service.notifyAdvisor(claims, 'quiere llamar');
+    expect(res.ok).toBe(false);
+    expect(res).not.toHaveProperty('telefono');
+    expect(prisma.conversation.update).not.toHaveBeenCalled();
+  });
+
+  it('pide un número: con el aviso entregado comparte el Teléfono Principal', async () => {
+    const { service, prisma, core } = makeWorld();
+    (prisma as any).configuration = { findFirst: jest.fn().mockResolvedValue({ phone: '0999999999' }) };
+    (core as any).notifyOwnerOrAdmins = jest.fn().mockResolvedValue(true);
+    await expect(service.notifyAdvisor(claims, 'quiere llamar')).resolves.toEqual({
+      ok: true,
+      telefono: '0999999999',
+    });
   });
 });

@@ -29,6 +29,7 @@ import {
   AvailabilityDto,
   BookAppointmentDto,
   HandoffDto,
+  NotifyAdvisorDto,
   PropertyDetailDto,
   RegisterAppointmentDto,
   ReplySentDto,
@@ -42,6 +43,8 @@ type Req = { conversation: ConversationClaims };
 
 /** Motivo del último bloqueo de la conversación, para la nota interna del traspaso. */
 const blockReasonKey = (cid: string) => `bre:agent-block-reason:${cid}`;
+/** Traspaso sin respuesta en este turno: /reply/validate no devuelve ningún mensaje para el cliente. */
+const silentKey = (cid: string) => `bre:agent-silent:${cid}`;
 
 /**
  * Herramientas del agente de ventas (BRE-31). Todas por POST, con JWT de transporte (n8n) y
@@ -126,11 +129,21 @@ export class AgentToolsController {
         detail = null;
       }
     }
+    if (dto.sinRespuesta) {
+      await this.redis.set(silentKey(req.conversation.cid), '1', 'EX', 300);
+    }
     return this.tools.handoff(
       req.conversation,
       dto.motivo,
       detail ?? undefined,
+      !!dto.sinRespuesta,
     );
+  }
+
+  @Post('advisor/notify')
+  @HttpCode(200)
+  notifyAdvisor(@Req() req: Req, @Body() dto: NotifyAdvisorDto) {
+    return this.tools.notifyAdvisor(req.conversation, dto.motivo);
   }
 
   @Post('alerts/subscribe')
@@ -161,6 +174,16 @@ export class AgentToolsController {
   @HttpCode(200)
   async validate(@Req() req: Req, @Body() dto: ValidateReplyDto) {
     const { lid, cid } = req.conversation;
+    if (await this.redis.get(silentKey(cid)).catch(() => null)) {
+      await this.redis.del(silentKey(cid)).catch(() => undefined);
+      return {
+        status: 'OK',
+        messages: [] as string[],
+        violations: [] as string[],
+        blockedStreak: 0,
+        escalate: false,
+      };
+    }
     const settings = await this.prisma.leadCaptureSettings.findFirst();
     // Auditor IA con reglas cerradas (y reglas fijas si no responde): ver ReplyAuditService.
     const result = await this.replyAudit.audit(req.conversation, {
