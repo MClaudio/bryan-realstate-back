@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Type, Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  IsBoolean,
 } from 'class-validator';
 import { PROFILE_FIELDS } from '../client-profile';
 import { ALLOWED_INTENTS } from '../reply-validator';
@@ -73,6 +74,13 @@ export class RegisterAppointmentDto extends AgentBaseDto {
 }
 
 export class HandoffDto extends AgentBaseDto {
+  @IsString() @Length(3, 300) motivo!: string;
+  /** true = al cliente no se le envía nada en este turno; queda pendiente de que responda un asesor. */
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() sinRespuesta?: boolean;
+}
+
+/** Aviso al asesor sin pausar el bot (antes de compartir su número). */
+export class NotifyAdvisorDto extends AgentBaseDto {
   @IsString() @Length(3, 300) motivo!: string;
 }
 

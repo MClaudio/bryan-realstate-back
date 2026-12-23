@@ -21,14 +21,6 @@ import type { ConversationClaims } from './conversation-token';
 
 // America/Guayaquil: UTC-5 sin horario de verano.
 const OFFSET_MIN = -5 * 60;
-const DEFAULT_HOURS: Record<string, [string, string][]> = {
-  '1': [['09:00', '17:00']],
-  '2': [['09:00', '17:00']],
-  '3': [['09:00', '17:00']],
-  '4': [['09:00', '17:00']],
-  '5': [['09:00', '17:00']],
-  '6': [['09:00', '13:00']],
-};
 
 interface ClientPrefs {
   no_contact_until?: string;
@@ -135,6 +127,8 @@ type RawRules = {
   dias_no_laborables: string[];
   restricciones_cliente: unknown;
 };
+
+import { DEFAULT_VISIT_HOURS } from '../lead-capture/utils/schedule';
 
 @Injectable()
 export class AgentCalendarService {
@@ -304,7 +298,7 @@ export class AgentCalendarService {
     return {
       hours:
         (raw.horario_visitas as Record<string, [string, string][]> | null) ??
-        DEFAULT_HOURS,
+        DEFAULT_VISIT_HOURS,
       durMin: raw.duracion_min || 40,
       marginMin: raw.margen_min ?? 40,
       minNoticeHours: raw.anticipacion_min_horas ?? 2,

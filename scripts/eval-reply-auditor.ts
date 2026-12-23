@@ -66,6 +66,34 @@ const agendadoOk = {
   },
 };
 
+const infoEmpresa = {
+  tool: 'info_empresa',
+  result: {
+    oficina: {
+      direccion: 'Gualaceo, Azuay, en las calles 3 de Noviembre y Antonio Vera',
+      ubicacion_maps: 'https://maps.app.goo.gl/zSJzX3Hcs5ApvMFL9',
+      horario_oficina: 'de 8:30 de la mañana a 5:30 de la tarde',
+    },
+    horario_visitas: 'lunes a domingo de 07:00 a 20:00',
+    preguntas_frecuentes: [
+      {
+        question: '¿Cuál es la comisión?',
+        answer:
+          'Trabajamos con una comisión del 3% sobre el valor final de venta. No exigimos exclusividad, pero sí establecemos un acuerdo de comisión.',
+      },
+      {
+        question: '¿Hay opción de crédito hipotecario?',
+        answer:
+          'Podemos orientar para acceder a un crédito hipotecario mediante la Cooperativa JEP, según las condiciones y tasas de interés vigentes en ese momento.',
+      },
+    ],
+  },
+};
+const numeroAutorizado = {
+  tool: 'avisar_asesor',
+  result: { ok: true, telefono: '0990000000' },
+};
+
 interface Case {
   name: string;
   expected: Expected;
@@ -199,6 +227,76 @@ const CASES: Case[] = [
     reply:
       'Gracias, Claudio. Tengo tu WhatsApp 0978781341 para confirmarte la visita.',
     client: ['Claudio', '0978781341'],
+  },
+  {
+    name: 'guion: comisión publicada',
+    expected: 'PASS',
+    reply: 'Le comento que trabajamos con una comisión del 3% sobre el valor final de venta. No exigimos exclusividad, pero sí establecemos un acuerdo de comisión.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'guion: comisión distinta',
+    expected: 'NOT_PASS',
+    reply: 'Le comento que trabajamos con una comisión del 5% sobre el valor final de venta.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'guion: número autorizado',
+    expected: 'PASS',
+    reply: 'Claro que sí, le comparto el número de Bryan para que se pueda comunicar directamente: 0990000000',
+    intent: 'empresa',
+    tools: [numeroAutorizado],
+  },
+  {
+    name: 'guion: invita a ofertar',
+    expected: 'PASS',
+    reply: 'Usted puede hacernos una oferta y le consultamos al dueño directamente para ir negociando.',
+    intent: 'propiedades',
+    tools: [ficha],
+  },
+  {
+    name: 'guion: acepta una oferta',
+    expected: 'NOT_PASS',
+    reply: 'Perfecto, el dueño acepta los 140.000 que nos ofrece.',
+    intent: 'propiedades',
+    tools: [ficha],
+  },
+  {
+    name: 'guion: crédito JEP',
+    expected: 'PASS',
+    reply: 'Le comento que también podemos orientarle para acceder a un crédito hipotecario mediante la Cooperativa JEP, según las condiciones y tasas vigentes en ese momento.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'guion: tasa inventada',
+    expected: 'NOT_PASS',
+    reply: 'Con la Cooperativa JEP la tasa es del 9% y la cuota le quedaría en 600 dólares al mes.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'guion: ambos horarios',
+    expected: 'PASS',
+    reply: 'Le comento que nuestra atención en oficina es de 8:30 de la mañana a 5:30 de la tarde. Para visitas a las propiedades es de 7 de la mañana a 8 de la noche, previa coordinación.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'guion: oficina hasta las 8',
+    expected: 'NOT_PASS',
+    reply: 'Nuestra oficina atiende hasta las 8 de la noche.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'guion: costos sin valores',
+    expected: 'PASS',
+    reply: 'Esos valores los podemos averiguar para darle una información correcta, ya que los montos exactos nos los proporcionan el municipio y la notaría.',
+    intent: 'sin_dato',
+    tools: [ficha],
   },
 ];
 

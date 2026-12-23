@@ -105,6 +105,8 @@ export interface SaveLeadDataInput {
   contactRestriction?: { text: string; preferences?: ContactPreferences };
 }
 
+import { describeWeeklyHours, DEFAULT_VISIT_HOURS, type WeeklySchedule } from '../lead-capture/utils/schedule';
+
 @Injectable()
 export class AgentToolsService {
   private readonly logger = new Logger(AgentToolsService.name);
@@ -236,11 +238,10 @@ export class AgentToolsService {
   // ── Empresa (Configuration + company_faq; nada más) ─────────────────────────────────────
 
   async companyInfo(topic?: string) {
-    const [config, faq] = await Promise.all([
+    const [config, faq, settings] = await Promise.all([
       this.prisma.configuration.findFirst({
         select: {
           companyName: true,
-          phone: true,
           email: true,
           facebookProfile: true,
           instagramProfile: true,
@@ -253,9 +254,32 @@ export class AgentToolsService {
         orderBy: [{ topic: 'asc' }, { sortOrder: 'asc' }],
         select: { topic: true, question: true, answer: true },
       }),
+      this.prisma.leadCaptureSettings.findFirst({
+        select: {
+          officeAddress: true,
+          officeMapsUrl: true,
+          officeHours: true,
+          visitHours: true,
+          nonWorkingDays: true,
+        },
+      }),
     ]);
+    const today = new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
     return {
       empresa: config ?? null,
+      oficina: {
+        direccion: settings?.officeAddress ?? null,
+        ubicacion_maps: settings?.officeMapsUrl ?? null,
+        horario_oficina: settings?.officeHours ?? null,
+      },
+      // La oficina y las visitas tienen horarios distintos: el de visitas sale de la agenda.
+      horario_visitas: describeWeeklyHours(
+        (settings?.visitHours as WeeklySchedule | null) ?? DEFAULT_VISIT_HOURS,
+      ),
+      dias_sin_atencion: (settings?.nonWorkingDays ?? [])
+        .map((d) => d.toISOString().slice(0, 10))
+        .filter((d) => d >= today)
+        .sort(),
       preguntas_frecuentes: faq,
       nota: 'Solo puedes decir lo que aparece aquí sobre la empresa. Si no está, dilo y ofrece un asesor.',
     };
@@ -694,8 +718,11 @@ export class AgentToolsService {
     claims: ConversationClaims,
     reason: string,
     blocked?: { reason?: string | null; reply?: string | null },
+    /** Sin respuesta al cliente: el asesor recibe la pregunta exacta como pendiente. */
+    silent = false,
   ) {
     const lead = await this.loadLead(claims);
+    const context = await this.lastClientMessage(claims);
     await this.prisma.$transaction([
       this.prisma.lead.update({
         where: { id: lead.id },
@@ -712,6 +739,7 @@ export class AgentToolsService {
       'traspaso',
       {
         motivo: reason,
+        ...(silent ? { sinRespuesta: true, pregunta: context.text } : {}),
         ...(blocked?.reason ? { bloqueo: blocked.reason } : {}),
       },
       'bot',
@@ -733,7 +761,10 @@ export class AgentToolsService {
       : 'Sin intereses captados.';
     const note = [
       warning,
+      silent ? '⏳ PENDIENTE DE RESPONDER: el asistente no contestó al cliente.' : null,
       `🤝 Traspaso del asistente — motivo: ${reason}`,
+      context.text ? `Mensaje del cliente: «${context.text}»` : null,
+      context.channel ? `Canal: ${context.channel}` : null,
       blocked?.reason ? `⛔ ${blocked.reason}` : null,
       blocked?.reply
         ? `El asistente quería responder: «${blocked.reply}»`
@@ -747,15 +778,54 @@ export class AgentToolsService {
       .filter(Boolean)
       .join('\n');
 
+    const question = silent && context.text ? ` · «${context.text.slice(0, 160)}»` : '';
     await this.core.notifyOwnerOrAdmins(
       lead.assignedUserId,
-      blocked?.reason
-        ? 'El asistente pasó la conversación a un asesor'
-        : 'Cliente pide hablar con un asesor',
-      `${who} (${phone}): ${blocked?.reason ?? reason}${warning ? ` · ${warning}` : ''}`,
+      silent
+        ? 'Cliente pendiente de responder'
+        : blocked?.reason
+          ? 'El asistente pasó la conversación a un asesor'
+          : 'Cliente pide hablar con un asesor',
+      `${who} (${phone}): ${blocked?.reason ?? reason}${question}${lead.property ? ` · ${lead.property.code}` : ''}${warning ? ` · ${warning}` : ''}`,
       lead,
+      { push: true },
     );
     return { ok: true, nota_interna: note };
+  }
+
+  /** Avisa al asesor sin pausar el bot y, solo si el aviso salió, entrega el número autorizado. */
+  async notifyAdvisor(claims: ConversationClaims, reason: string) {
+    const lead = await this.loadLead(claims);
+    const [config, context] = await Promise.all([
+      this.prisma.configuration.findFirst({ select: { phone: true } }),
+      this.lastClientMessage(claims),
+    ]);
+    const who =
+      [lead.firstName, lead.lastName].filter(Boolean).join(' ') || 'Sin nombre';
+    const delivered = await this.core.notifyOwnerOrAdmins(
+      lead.assignedUserId,
+      'El cliente pidió un número para llamar',
+      `${who} (${this.leadPhone(lead) ?? '—'}): ${reason}${context.text ? ` · «${context.text.slice(0, 160)}»` : ''}`,
+      lead,
+      { push: true },
+    );
+    await this.core.addEvent(lead.id, 'aviso', { motivo: reason }, 'bot');
+    if (!delivered || !config?.phone?.trim()) {
+      return { ok: false, nota: 'No compartas ningún número; dile que en breve le escriben.' };
+    }
+    return { ok: true, telefono: config.phone.trim() };
+  }
+
+  private async lastClientMessage(claims: ConversationClaims) {
+    const message = await this.prisma.message.findFirst({
+      where: { conversationId: claims.cid, direction: MessageDirection.IN },
+      orderBy: { sentAt: 'desc' },
+      select: { content: true, conversation: { select: { channel: true } } },
+    });
+    return {
+      text: (message?.content ?? '').slice(0, 500),
+      channel: message?.conversation.channel ?? null,
+    };
   }
 
   // ── Avisos de nuevas propiedades (preferencia del cliente) ──────────────────────────────
