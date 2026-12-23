@@ -30,6 +30,8 @@ export class AgentBaseDto {
 export class SearchPropertiesDto extends AgentBaseDto {
   @IsOptional() @IsString() @MaxLength(60) tipo?: string;
   @IsOptional() @IsString() @MaxLength(80) canton?: string;
+  /** Sector, barrio o referencia que nombró el cliente, tal como lo escribió. */
+  @IsOptional() @IsString() @MaxLength(120) sector?: string;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) precioMax?: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) precioMin?: number;
 }

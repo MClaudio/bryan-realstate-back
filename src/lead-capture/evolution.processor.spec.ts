@@ -105,9 +105,10 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
   const build = (created: boolean) => {
     const asesorLine = { code: WhatsappLineCode.ASESOR, isActive: true, chatwootInboxId: 1 };
     const n8n = { enabled: true, call: jest.fn(async () => ({ ok: true, data: { chatwootConversationId: 55 } })) };
-    const prisma = { conversation: { update: jest.fn(async () => ({})) }, contactIdentity: { update: jest.fn(async () => ({})) } };
+    const prisma = { conversation: { updateMany: jest.fn(async () => ({ count: 1 })) }, contactIdentity: { update: jest.fn(async () => ({})) } };
     const core = {
-      upsertConversation: jest.fn(async () => ({ id: 'conv-1', botPaused: false })),
+      upsertConversation: jest.fn(async () => ({ id: 'conv-1', leadId: 'lead-1', botPaused: false })),
+      pauseConversation: jest.fn(async () => true),
       addMessage: jest.fn(async () => ({ created, message: { id: 'msg-1', externalId: 'evo:asesor:ABC', sentAt } })),
     };
     const processor = new EvolutionProcessor(
@@ -120,12 +121,12 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
       {} as never,
       n8n as never,
     );
-    return { processor, n8n, prisma };
+    return { processor, n8n, prisma, core };
   };
   const base = { instance: 'asesor', messageId: 'ABC', phone: '+593987654321', text: 'Hola, soy Sofía' };
 
   it('la respuesta del bot se refleja en Chatwoot como saliente, con su id para evitar bucles', async () => {
-    const { processor, n8n, prisma } = build(true);
+    const { processor, n8n, prisma, core } = build(true);
     await expect(processor.registerOutbound({ ...base, senderType: 'BOT' })).resolves.toEqual({ registered: true });
     expect(n8n.call).toHaveBeenCalledWith(
       'bre-36-espejo-evolution',
@@ -136,18 +137,60 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
         message: expect.objectContaining({ content: 'Hola, soy Sofía', direction: 'outgoing', externalId: 'evo:asesor:ABC' }),
       }),
     );
-    expect(prisma.conversation.update).toHaveBeenCalledWith(expect.objectContaining({ data: { chatwootConversationId: 55 } }));
+    // Al vincularla por primera vez, una etiqueta "humano" que ya estuviera en Chatwoot no cuenta como nueva.
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'conv-1', OR: [{ chatwootConversationId: null }, { chatwootConversationId: { not: 55 } }] },
+      data: { chatwootConversationId: 55, humanLabel: true },
+    });
+    expect(core.pauseConversation).not.toHaveBeenCalled();
   });
 
   it('lo que responde un asesor desde Chatwoot no se vuelve a reflejar (ya nació ahí)', async () => {
-    const { processor, n8n } = build(true);
+    const { processor, n8n, core } = build(true);
     await processor.registerOutbound({ ...base, senderType: 'AGENT' });
     expect(n8n.call).not.toHaveBeenCalled();
+    expect(core.pauseConversation).toHaveBeenCalledWith('conv-1', 'lead-1', 'asesor_chatwoot');
   });
 
   it('un mensaje ya registrado (duplicado) no se refleja otra vez', async () => {
     const { processor, n8n } = build(false);
     await expect(processor.registerOutbound({ ...base, senderType: 'BOT' })).resolves.toEqual({ registered: false });
     expect(n8n.call).not.toHaveBeenCalled();
+  });
+});
+
+describe('EvolutionProcessor.handle: mensajes que salen del teléfono de ventas', () => {
+  const build = (created: boolean) => {
+    const core = {
+      upsertIdentity: jest.fn(async () => ({ id: 'i-1', displayName: null })),
+      upsertConversation: jest.fn(async () => ({ id: 'conv-1', leadId: 'lead-1', botPaused: false })),
+      addMessage: jest.fn(async () => ({ created, message: { id: 'msg-1', externalId: 'evo:asesor:ABC' } })),
+      ensureLead: jest.fn(async () => ({ lead: { id: 'lead-1', firstResponseAt: new Date() }, created: false })),
+      pauseConversation: jest.fn(async () => true),
+    };
+    const p = new EvolutionProcessor(
+      { lead: { update: jest.fn(async () => ({ id: 'lead-1' })) }, conversation: { update: jest.fn() } } as never,
+      { register: jest.fn() } as never,
+      lines as never,
+      guard as never,
+      core as never,
+      {} as never,
+      {} as never,
+      { enabled: false } as never,
+    );
+    const send = () => p.handle({ payload: msg({ instance: 'asesor', fromMe: true }) } as never);
+    return { send, core };
+  };
+
+  it('un asesor responde desde su celular: pausa y deja el motivo', async () => {
+    const { send, core } = build(true);
+    await send();
+    expect(core.pauseConversation).toHaveBeenCalledWith('conv-1', 'lead-1', 'asesor_whatsapp');
+  });
+
+  it('el eco de un mensaje del asistente (ya registrado) no pausa', async () => {
+    const { send, core } = build(false);
+    await expect(send()).resolves.toBe('IGNORED');
+    expect(core.pauseConversation).not.toHaveBeenCalled();
   });
 });

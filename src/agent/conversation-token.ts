@@ -10,6 +10,8 @@ export interface ConversationClaims {
   sub: 'conversation';
   lid: string; // lead id
   cid: string; // conversation id
+  /** Mensajes del cliente que se atienden en este turno. Un traspaso sin respuesta los deja pendientes. */
+  mids?: string[];
   iat: number;
   exp: number;
 }
@@ -24,11 +26,18 @@ export const signConversationToken = (
   baseSecret: string,
   leadId: string,
   conversationId: string,
+  messageIds: string[] = [],
 ): string =>
-  jwt.sign({ sub: 'conversation', lid: leadId, cid: conversationId }, conversationSecret(baseSecret), {
-    algorithm: 'HS256',
-    expiresIn: CONVERSATION_TOKEN_TTL_SECONDS,
-  });
+  jwt.sign(
+    {
+      sub: 'conversation',
+      lid: leadId,
+      cid: conversationId,
+      ...(messageIds.length ? { mids: messageIds } : {}),
+    },
+    conversationSecret(baseSecret),
+    { algorithm: 'HS256', expiresIn: CONVERSATION_TOKEN_TTL_SECONDS },
+  );
 
 export const verifyConversationToken = (
   baseSecret: string,

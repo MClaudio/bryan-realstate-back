@@ -21,6 +21,7 @@ import {
 } from '../agent/client-profile';
 import type { CreateClientDto } from '../clients/dto/create-client.dto';
 import { ConvertLeadDto, ListLeadsQuery, UpdateLeadDto } from './dto/leads.dto';
+import { humanQueueRows, humanQueueState } from './human-queue';
 
 const OPEN_STAGES: LeadStage[] = [
   LeadStage.NUEVO,
@@ -31,6 +32,7 @@ const OPEN_STAGES: LeadStage[] = [
   LeadStage.NEGOCIACION,
 ];
 const UNATTENDED_MS = 2 * 3600_000;
+const ANSWERED_LIMIT = 100;
 
 const LIST_INCLUDE = {
   identity: {
@@ -113,7 +115,14 @@ export class LeadsService {
       this.prisma.lead.count({ where }),
       this.prisma.lead.findMany({
         where,
-        include: LIST_INCLUDE,
+        include: {
+          ...LIST_INCLUDE,
+          conversations: {
+            where: { botPaused: true },
+            select: { id: true },
+            take: 1,
+          },
+        },
         orderBy: [
           { lastMessageAt: { sort: 'desc', nulls: 'last' } },
           { createdAt: 'desc' },
@@ -141,12 +150,14 @@ export class LeadsService {
       total,
       page,
       pageSize,
-      items: rows.map((r) => {
+      items: rows.map(({ conversations, ...r }) => {
         const msg = last
           .filter((m) => m.conversation.leadId === r.id)
           .sort((a, b) => +b.sentAt - +a.sentAt)[0];
         return {
           ...r,
+          // Lo habitual es que la pausa esté en la conversación (un asesor respondió), no en el lead.
+          botPaused: r.botPaused || conversations.length > 0,
           displayName: this.displayName(r),
           lastMessage: msg
             ? {
@@ -162,6 +173,93 @@ export class LeadsService {
         };
       }),
     };
+  }
+
+  /**
+   * Chats que lleva un asesor: los pendientes de contestar y los ya contestados. Usa los mismos filtros que
+   * la lista. En los pendientes va primero el mensaje más reciente del cliente.
+   */
+  async humanQueue(q: ListLeadsQuery) {
+    const states = new Map(
+      (await humanQueueRows(this.prisma)).map((row) => [
+        row.leadId,
+        { row, ...humanQueueState(row) },
+      ]),
+    );
+    const [leads, chatwootBase] = await Promise.all([
+      this.prisma.lead.findMany({
+        where: { AND: [this.where(q), { id: { in: [...states.keys()] } }] },
+        include: LIST_INCLUDE,
+      }),
+      this.chatwootBase(),
+    ]);
+    const all = leads
+      .map((lead) => ({ lead, ...states.get(lead.id)! }))
+      .sort(
+        (a, b) =>
+          +(b.row.lastClientAt ?? b.lead.lastMessageAt ?? 0) -
+          +(a.row.lastClientAt ?? a.lead.lastMessageAt ?? 0),
+      );
+    const pending = all.filter((x) => x.pending);
+    const answered = all.filter((x) => !x.pending && x.row.paused);
+
+    const waiting = pending
+      .filter((x) => x.awaitingHandoff)
+      .map((x) => x.lead.id);
+    const handoffs = waiting.length
+      ? await this.prisma.leadEvent.findMany({
+          where: { leadId: { in: waiting }, type: 'traspaso' },
+          orderBy: { createdAt: 'desc' },
+          distinct: ['leadId'],
+          select: { leadId: true, detail: true },
+        })
+      : [];
+
+    const toItem = ({ lead, row, waitingSince }: (typeof all)[number]) => {
+      const detail = handoffs.find((h) => h.leadId === lead.id)?.detail as {
+        motivo?: string;
+        pregunta?: string | null;
+      } | null;
+      return {
+        id: lead.id,
+        refCode: lead.refCode,
+        stage: lead.stage,
+        displayName: this.displayName(lead),
+        property: lead.property,
+        assignedUser: lead.assignedUser,
+        channel: row.channel ?? lead.source,
+        botPaused: row.paused,
+        waitingSince,
+        clientMessage: row.clientMessage,
+        lastClientAt: row.lastClientAt,
+        handoff: detail
+          ? {
+              reason: detail.motivo ?? null,
+              question: detail.pregunta ?? null,
+            }
+          : null,
+        chatwootUrl: this.chatwootUrl(chatwootBase, row.chatwootConversationId),
+      };
+    };
+    return {
+      pendingCount: pending.length,
+      answeredCount: answered.length,
+      pending: pending.map(toItem),
+      answered: answered.slice(0, ANSWERED_LIMIT).map(toItem),
+    };
+  }
+
+  private async chatwootBase(): Promise<string | null> {
+    const settings = await this.prisma.leadCaptureSettings.findFirst({
+      select: { chatwootBaseUrl: true, chatwootAccountId: true },
+    });
+    return settings?.chatwootBaseUrl && settings.chatwootAccountId
+      ? `${settings.chatwootBaseUrl.replace(/\/+$/, '')}/app/accounts/${settings.chatwootAccountId}/conversations/`
+      : null;
+  }
+
+  private chatwootUrl(base: string | null, conversationId: number | null) {
+    return base && conversationId ? `${base}${conversationId}` : null;
   }
 
   async detail(id: string) {
@@ -226,13 +324,7 @@ export class LeadsService {
           where: { clientId: lead.clientId, id: { not: lead.identityId } },
         })
       : [];
-    const settings = await this.prisma.leadCaptureSettings.findFirst({
-      select: { chatwootBaseUrl: true, chatwootAccountId: true },
-    });
-    const chatwootBase =
-      settings?.chatwootBaseUrl && settings.chatwootAccountId
-        ? `${settings.chatwootBaseUrl.replace(/\/+$/, '')}/app/accounts/${settings.chatwootAccountId}/conversations/`
-        : null;
+    const chatwootBase = await this.chatwootBase();
     return {
       ...lead,
       displayName: this.displayName(lead),
@@ -242,10 +334,7 @@ export class LeadsService {
       otherIdentities,
       conversations: lead.conversations.map((c) => ({
         ...c,
-        chatwootUrl:
-          chatwootBase && c.chatwootConversationId
-            ? `${chatwootBase}${c.chatwootConversationId}`
-            : null,
+        chatwootUrl: this.chatwootUrl(chatwootBase, c.chatwootConversationId),
       })),
     };
   }
@@ -518,6 +607,11 @@ export class LeadsService {
     await this.prisma.$transaction([
       this.prisma.notification.deleteMany({
         where: { entityType: 'lead', entityId: id },
+      }),
+      // La conversación sobrevive al lead: sin esto, si la persona vuelve a escribir, su lead nuevo nace pausado.
+      this.prisma.conversation.updateMany({
+        where: { leadId: id },
+        data: { botPaused: false },
       }),
       this.prisma.lead.delete({ where: { id } }),
     ]);
