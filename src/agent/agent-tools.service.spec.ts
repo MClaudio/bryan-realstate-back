@@ -24,6 +24,10 @@ const makeWorld = (
     existingClientByPhone?: { id: string } | null;
     properties?: Record<string, unknown>[];
     propertyId?: string | null;
+    /** La propiedad de interés del lead ya se vendió. */
+    interestSold?: boolean;
+    /** Propiedad vendida o en negociación (no ofertable). */
+    unavailable?: object;
   } = {},
 ) => {
   const state = {
@@ -82,7 +86,11 @@ const makeWorld = (
     },
     property: {
       findMany: jest.fn(async () => over.properties ?? []),
-      findFirst: jest.fn(async () => (over.properties ?? [])[0] ?? null),
+      findFirst: jest.fn(async ({ where }: { where: { status?: unknown } }) =>
+        typeof where.status === 'object'
+          ? (over.unavailable ?? null)
+          : ((over.properties ?? [])[0] ?? null),
+      ),
     },
     lead: {
       updateMany: jest.fn(
@@ -90,10 +98,14 @@ const makeWorld = (
           where,
           data,
         }: {
-          where: { propertyId: null };
+          where: { OR: object[] };
           data: { propertyId: string };
         }) => {
-          if (where.propertyId === null && state.lead.propertyId)
+          expect(where.OR).toEqual([
+            { propertyId: null },
+            { property: { status: 'Vendido' } },
+          ]);
+          if (state.lead.propertyId && !over.interestSold)
             return { count: 0 };
           state.lead.propertyId = data.propertyId;
           return { count: 1 };
@@ -390,6 +402,34 @@ describe('AgentToolsService: la propiedad presentada queda como propiedad de int
     await withInterest.service.propertyDetail('01', claims);
     expect(withInterest.state.lead.propertyId).toBe('p9');
     expect(withInterest.core.addEvent).not.toHaveBeenCalled();
+  });
+
+  it('si la propiedad de interés ya se vendió, la nueva la reemplaza', async () => {
+    const { service, state } = makeWorld({
+      properties: [prop('p1', '01')],
+      propertyId: 'p9',
+      interestSold: true,
+    });
+    await service.propertyDetail('01', claims);
+    expect(state.lead.propertyId).toBe('p1');
+  });
+
+  it('vendida o en negociación: devuelve el estado, sin precio, descripción ni ubicación', async () => {
+    const sold = { ...prop('p2', '02'), status: 'Vendido' };
+    const res = await makeWorld({ unavailable: sold }).service.propertyDetail(
+      '02',
+      claims,
+    );
+    expect(res).toMatchObject({ encontrada: true, estado: 'vendida', canton: 'Gualaceo' });
+    expect(JSON.stringify(res)).not.toContain('150000');
+    expect(Object.keys(res).sort()).toEqual(
+      ['canton', 'codigo', 'encontrada', 'estado', 'nota', 'sector', 'tipo'],
+    );
+    await expect(
+      makeWorld({
+        unavailable: { ...sold, status: 'Negociacion' },
+      }).service.propertyDetail('02'),
+    ).resolves.toMatchObject({ estado: 'en_negociacion' });
   });
 });
 

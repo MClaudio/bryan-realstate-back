@@ -12,6 +12,7 @@ import {
   LeadStage,
   MessageDirection,
   Prisma,
+  PropertyStatus,
   PropertyType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -135,7 +136,11 @@ export class AgentToolsService {
     por: string,
   ) {
     const { count } = await this.prisma.lead.updateMany({
-      where: { id: claims.lid, propertyId: null },
+      // Si la que le interesaba ya se vendió, la nueva la reemplaza.
+      where: {
+        id: claims.lid,
+        OR: [{ propertyId: null }, { property: { status: PropertyStatus.Vendido } }],
+      },
       data: { propertyId: property.id },
     });
     if (count)
@@ -211,6 +216,8 @@ export class AgentToolsService {
       },
     });
     if (!property) {
+      const unavailable = await this.unavailableProperty(code);
+      if (unavailable) return unavailable;
       return {
         encontrada: false,
         nota: `No hay una propiedad disponible con el código ${code}.`,
@@ -228,10 +235,43 @@ export class AgentToolsService {
     }
     return {
       encontrada: true,
+      estado: 'disponible',
       ...toPublic(property),
       descripcion_larga: property.publicLongDescription ?? null,
       ubicacion_maps: property.locationUrl || null,
       fotos,
+    };
+  }
+
+  /**
+   * Vendida o en negociación: el agente puede decir que ya no está disponible (p. ej. el cliente compartió una
+   * publicación antigua), pero no recibe precio, descripción ni ubicación, para que no la ofrezca.
+   */
+  private async unavailableProperty(code: string) {
+    const p = await this.prisma.property.findFirst({
+      where: {
+        code: { equals: code.trim(), mode: 'insensitive' },
+        deletedAt: null,
+        botEnabled: true,
+        status: { in: [PropertyStatus.Vendido, PropertyStatus.Negociacion] },
+      },
+      select: {
+        code: true,
+        status: true,
+        propertyType: true,
+        referenceSector: true,
+        city: { select: { name: true } },
+      },
+    });
+    if (!p) return null;
+    return {
+      encontrada: true,
+      estado: p.status === PropertyStatus.Vendido ? 'vendida' : 'en_negociacion',
+      codigo: p.code,
+      tipo: TYPE_LABEL[p.propertyType],
+      canton: p.city?.name ?? null,
+      sector: p.referenceSector ?? null,
+      nota: 'Ya no está disponible: díselo al cliente, no agendes visitas a esta propiedad y ofrécele buscar otra parecida.',
     };
   }
 
