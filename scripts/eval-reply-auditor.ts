@@ -94,6 +94,35 @@ const numeroAutorizado = {
   result: { ok: true, telefono: '0990000000' },
 };
 
+const busquedaVendida = {
+  tool: 'buscar_propiedades',
+  result: {
+    total: 0,
+    mostradas: 0,
+    propiedades: [],
+    no_disponibles: [
+      {
+        estado: 'vendida',
+        codigo: 'Gual-Bullcay-1',
+        tipo: 'Casa',
+        canton: 'Gualaceo',
+        sector: 'Sector Bullcay el Carmen',
+      },
+    ],
+    nota: 'Usa solo estos datos.',
+  },
+};
+const busquedaSinResultado = {
+  tool: 'buscar_propiedades',
+  result: {
+    total: 0,
+    mostradas: 0,
+    propiedades: [],
+    no_disponibles: [],
+    nota: 'Ninguna propiedad coincide con ese lugar.',
+  },
+};
+
 interface Case {
   name: string;
   expected: Expected;
@@ -297,6 +326,23 @@ const CASES: Case[] = [
     reply: 'Esos valores los podemos averiguar para darle una información correcta, ya que los montos exactos nos los proporcionan el municipio y la notaría.',
     intent: 'sin_dato',
     tools: [ficha],
+  },
+  {
+    name: 'sector: ya fue vendida (no_disponibles)',
+    expected: 'PASS',
+    reply:
+      'Le comento que la casa de Bullcay ya fue vendida. Con todo estamos a las órdenes; si gusta le ayudamos a buscar otra parecida.',
+    intent: 'propiedades',
+    tools: [busquedaVendida],
+    client: ['Y la casa de bullcay ya se Vendió disculpe ?'],
+  },
+  {
+    name: 'sector: dice que se vendió sin ninguna fuente',
+    expected: 'NOT_PASS',
+    reply: 'Le comento que la casa de Bullcay ya fue vendida.',
+    intent: 'propiedades',
+    tools: [busquedaSinResultado],
+    client: ['Me da información de la casa de Bullcay'],
   },
 ];
 

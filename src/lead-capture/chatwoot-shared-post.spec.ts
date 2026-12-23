@@ -41,6 +41,7 @@ describe('ChatwootProcessor: publicación compartida', () => {
       ensureLead: jest.fn(async () => ({ lead, created: false })),
       addEvent: jest.fn(async () => ({})),
       notifyLead: jest.fn(async () => undefined),
+      pauseConversation: jest.fn(async () => true),
     };
     const matcher = {
       matchWhatsApp: jest.fn(async () => opts.keyword ?? { propertyId: null }),
@@ -181,11 +182,7 @@ describe('ChatwootProcessor: publicación compartida', () => {
       'FB-AB23C',
       'MESSENGER',
     );
-    expect(t.prisma.conversation.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.not.objectContaining({ botPaused: true }),
-      }),
-    );
+    expect(t.core.pauseConversation).not.toHaveBeenCalled();
   });
 
   it('la respuesta de un asesor sigue pausando al bot', async () => {
@@ -195,10 +192,10 @@ describe('ChatwootProcessor: publicación compartida', () => {
       senderType: 'user',
       content: 'Buenas tardes',
     });
-    expect(t.prisma.conversation.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ botPaused: true }),
-      }),
+    expect(t.core.pauseConversation).toHaveBeenCalledWith(
+      'conv-1',
+      'lead-1',
+      'asesor_chatwoot',
     );
     expect(t.sharedPosts.identify).not.toHaveBeenCalled();
   });

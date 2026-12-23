@@ -166,9 +166,9 @@ export class AgentToolsController {
   }
 
   /**
-   * Valida la respuesta antes de enviarla. Si se bloquea, la conversación pasa a un asesor: se devuelve
-   * escalate = true (BRE-31 llama a /handoff, que pausa el bot, avisa al asesor y deja la nota interna en Chatwoot
-   * con el motivo) y, como mensaje para el cliente, el aviso de que un asesor lo contactará redactado por la IA.
+   * Valida la respuesta antes de enviarla. Si se bloquea, se avisa a un asesor: se devuelve escalate = true
+   * (BRE-31 llama a /handoff, que avisa al asesor y deja la nota interna en Chatwoot con el motivo; el asistente
+   * sigue activo) y, como mensaje para el cliente, el aviso de que un asesor lo contactará redactado por la IA.
    */
   @Post('reply/validate')
   @HttpCode(200)
@@ -259,7 +259,7 @@ export class AgentToolsController {
       messages: result.status === 'BLOCKED' ? [handoffText] : result.messages,
       violations: result.violations,
       blockedStreak,
-      /** Bloqueada = pasa a un asesor (BRE-31: /handoff, nota interna, etiqueta humano y conversación abierta). */
+      /** Bloqueada = pasa a un asesor (BRE-31: /handoff, nota interna y conversación abierta). */
       escalate: result.status === 'BLOCKED',
     };
   }

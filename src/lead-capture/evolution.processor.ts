@@ -178,17 +178,12 @@ export class EvolutionProcessor implements OnModuleInit {
     if (!conversation.leadId) {
       await this.prisma.conversation.update({
         where: { id: conversation.id },
-        data: {
-          lead: { connect: { id: lead.id } },
-          // El asesor escribió desde su celular: el humano tomó el control de esta conversación.
-          ...(data.fromMe && !isImport ? { botPaused: true } : {}),
-        },
+        data: { lead: { connect: { id: lead.id } } },
       });
-    } else if (data.fromMe && !isImport && !conversation.botPaused) {
-      await this.prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { botPaused: true },
-      });
+    }
+    // El asesor escribió desde su celular: el humano tomó el control de esta conversación.
+    if (data.fromMe && !isImport) {
+      await this.core.pauseConversation(conversation.id, lead.id, 'asesor_whatsapp');
     }
 
     // Enlace de una publicación nuestra: manda sobre la propiedad anterior, porque ahora pregunta por esta.
@@ -295,11 +290,9 @@ export class EvolutionProcessor implements OnModuleInit {
       content: input.text ?? null,
       sentAt: input.sentAt ? new Date(input.sentAt) : new Date(),
     });
-    if (input.senderType === 'AGENT' && !conversation.botPaused) {
-      await this.prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { botPaused: true },
-      });
+    // AGENT solo llega de BRE-36: es lo que un asesor respondió desde Chatwoot.
+    if (input.senderType === 'AGENT') {
+      await this.core.pauseConversation(conversation.id, conversation.leadId, 'asesor_chatwoot');
     }
     if (created && input.senderType === 'BOT') {
       await this.mirrorToChatwoot(line, conversation.id, null, phone, message.id, {
@@ -378,10 +371,15 @@ export class EvolutionProcessor implements OnModuleInit {
     });
     const cwConversationId = Number(result.data?.chatwootConversationId);
     if (result.ok && Number.isInteger(cwConversationId) && cwConversationId > 0) {
+      // Primera vez que se vincula: si en Chatwoot ya tenía la etiqueta "humano" (de una atención anterior), no
+      // cuenta como nueva y no pausa. Si no la tenía, el siguiente evento de Chatwoot lo corrige.
       await this.prisma.conversation
-        .update({
-          where: { id: conversationId },
-          data: { chatwootConversationId: cwConversationId },
+        .updateMany({
+          where: {
+            id: conversationId,
+            OR: [{ chatwootConversationId: null }, { chatwootConversationId: { not: cwConversationId } }],
+          },
+          data: { chatwootConversationId: cwConversationId, humanLabel: true },
         })
         .catch(() => undefined);
     }

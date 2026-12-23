@@ -32,6 +32,13 @@ export class LeadsController {
     return this.leads.list(q);
   }
 
+  /** Pestaña "Con asesor": chats que lleva el equipo, pendientes de contestar y contestados. */
+  @Get('human-queue')
+  @RequirePermission('leads', 'access')
+  humanQueue(@Query() q: ListLeadsQuery) {
+    return this.leads.humanQueue(q);
+  }
+
   @Get('export.csv')
   @RequirePermission('leads', 'download')
   @Header('Content-Type', 'text/csv; charset=utf-8')

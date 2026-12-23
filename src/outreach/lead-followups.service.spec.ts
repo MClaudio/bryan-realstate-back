@@ -28,6 +28,8 @@ const makeWorld = (
     quality?: string;
     channel?: LeadChannel;
     evolution?: unknown;
+    lastEvent?: 'traspaso' | 'bot_reactivado';
+    advisorReplies?: number;
   } = {},
 ) => {
   const prisma = {
@@ -52,8 +54,12 @@ const makeWorld = (
         const d = opts.lastDirection === undefined ? MessageDirection.OUT : opts.lastDirection;
         return d ? { direction: d } : null;
       }),
+      count: jest.fn(async () => opts.advisorReplies ?? 0),
     },
-    leadEvent: { count: jest.fn(async () => opts.done ?? 0) },
+    leadEvent: {
+      count: jest.fn(async () => opts.done ?? 0),
+      findFirst: jest.fn(async () => (opts.lastEvent ? { type: opts.lastEvent, createdAt: ec('2026-11-05T10:00:00') } : null)),
+    },
     appointment: { count: jest.fn(async () => opts.upcoming ?? 0) },
     conversation: { findFirst: jest.fn(async () => ({ channel: opts.channel ?? LeadChannel.WHATSAPP_CLOUD })) },
   };
@@ -142,6 +148,19 @@ describe('LeadFollowupsService (BRE-43)', () => {
     await expect(w.service.run(NOW)).resolves.toMatchObject({ asesor: 1, sent: 0 });
     expect(w.n8n.call).not.toHaveBeenCalled();
     expect(w.core.notifyOwnerOrAdmins).toHaveBeenCalledWith('user-1', 'Lead sin actividad', expect.stringContaining('Ana Pérez no escribe hace 3 días (COD-123)'), expect.anything());
+  });
+
+  it('el asistente avisó a un asesor y nadie ha respondido: se le recuerda a él, no se escribe al cliente', async () => {
+    const w = makeWorld([baseLead()], { lastEvent: 'traspaso' });
+    await expect(w.service.run(NOW)).resolves.toMatchObject({ asesor: 1, sent: 0 });
+    expect(w.n8n.call).not.toHaveBeenCalled();
+  });
+
+  it('si el asesor ya respondió, o el equipo lo reactivó, el seguimiento sale normal', async () => {
+    const answered = makeWorld([baseLead()], { lastEvent: 'traspaso', advisorReplies: 1 });
+    await expect(answered.service.run(NOW)).resolves.toMatchObject({ sent: 1, asesor: 0 });
+    const resumed = makeWorld([baseLead()], { lastEvent: 'bot_reactivado' });
+    await expect(resumed.service.run(NOW)).resolves.toMatchObject({ sent: 1, asesor: 0 });
   });
 
   it('propiedad vendida: el seguimiento no la nombra', async () => {
