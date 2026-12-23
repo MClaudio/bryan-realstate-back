@@ -267,7 +267,8 @@ export class CaptureCoreService {
     message: string,
     lead: Lead,
     opts: { push?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let delivered = false;
     const recipients = ownerUserId
       ? [ownerUserId]
       : (
@@ -288,12 +289,14 @@ export class CaptureCoreService {
           entityId: lead.id,
           push: !!opts.push && !!ownerUserId,
         });
+        delivered = true;
       } catch (error) {
         this.logger.warn(
           `No se pudo notificar a ${userId}: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
+    return delivered;
   }
 
   /**

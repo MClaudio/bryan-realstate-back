@@ -1216,6 +1216,10 @@ model LeadCaptureSettings {
   defaultDmTemplate   String?    @map("default_dm_template")
   publicReplyVariants String[]   @map("public_reply_variants")
   tiktokReplyVariants String[]   @map("tiktok_reply_variants")
+  /// Datos de la oficina que el agente puede decir (pestaña "Contacto y redes").
+  officeAddress       String?    @map("office_address")
+  officeMapsUrl       String?    @map("office_maps_url")
+  officeHours         String?    @map("office_hours")
   /// { no_data }: mensaje de respaldo cuando la respuesta de la IA se bloquea o la IA no responde
   guideMessages       Json?      @map("guide_messages")
   /// Mensajes reales del equipo (anonimizados) que el agente imita en tono; nunca son fuente de datos

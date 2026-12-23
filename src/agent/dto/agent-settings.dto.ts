@@ -44,6 +44,9 @@ export class UpdateAgentSettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) publicReplyVariants?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) tiktokReplyVariants?: string[];
   @IsOptional() @IsObject() guideMessages?: Record<string, string>;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) officeAddress?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl() officeMapsUrl?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) officeHours?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(60) @IsString({ each: true }) styleExamples?: string[];
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl() privacyNoticeUrl?: string | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUrl({ require_tld: false }) chatwootBaseUrl?: string | null;
