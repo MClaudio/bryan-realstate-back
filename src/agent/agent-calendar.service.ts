@@ -263,6 +263,13 @@ export class AgentCalendarService {
       input.codigo,
       check.propiedad_interes,
     ]);
+    if (p && 'estado' in p && p.estado !== 'disponible') {
+      return {
+        ok: false,
+        motivo: 'propiedad_no_disponible',
+        nota: 'Esa propiedad ya no está disponible (vendida o en negociación): díselo al cliente y ofrécele buscar otra parecida.',
+      };
+    }
     const code = p?.codigo || 'por confirmar';
 
     // 1) La cita se registra en la plataforma (fuente de verdad), sin depender de Google.
@@ -283,7 +290,7 @@ export class AgentCalendarService {
     };
   }
 
-  /** La primera propiedad ofertable que exista entre los códigos dados. */
+  /** La primera propiedad que exista entre los códigos dados (puede ya no estar disponible: ver estado). */
   private async resolveProperty(codes: (string | null | undefined)[]) {
     for (const raw of new Set(
       codes.map((c) => String(c ?? '').trim()).filter(Boolean),

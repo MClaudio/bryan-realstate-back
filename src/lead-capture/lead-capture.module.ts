@@ -11,6 +11,7 @@ import { EvolutionApiService } from './evolution-api.service';
 import { EvolutionProcessor } from './evolution.processor';
 import { KeywordMatcherService } from './keyword-matcher.service';
 import { LeadCaptureInternalController } from './lead-capture-internal.controller';
+import { SharedPostService } from './shared-post.service';
 import { OutreachRepliesService } from './outreach-replies.service';
 import { WhatsappLinesController } from './whatsapp-lines.controller';
 import { WhatsappLinesService } from './whatsapp-lines.service';
@@ -25,6 +26,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
     ContactGuardService,
     CaptureCoreService,
     KeywordMatcherService,
+    SharedPostService,
     ClientFlowService,
     EvolutionProcessor,
     ChatwootProcessor,

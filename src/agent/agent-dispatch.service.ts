@@ -35,6 +35,7 @@ import {
 import { allowedHosts } from './allowed-hosts';
 import { FALLBACK_HISTORY_NOTE, isFallbackMessage } from './fallback-message';
 import { whenLabel } from '../outreach/outreach-rules';
+import { sharedPostNote } from '../lead-capture/shared-post.service';
 import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
 
 const QUEUE = 'agent-dispatch';
@@ -314,7 +315,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           : null,
       pendingMessages: pending.map((m) => ({
         id: m.id,
-        text: m.content ?? '',
+        text: (m.content ?? '') + sharedPostNote(m.attachments, lead.propertyId),
         sentAt: m.sentAt,
       })),
       history: history.map((m) => ({
@@ -330,7 +331,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           m.senderType === MessageSender.BOT &&
           isFallbackMessage(m.content, settings?.guideMessages)
             ? `${FALLBACK_HISTORY_NOTE} ${m.content ?? ''}`
-            : (m.content ?? ''),
+            : (m.content ?? '') + sharedPostNote(m.attachments, lead.propertyId),
         sentAt: m.sentAt,
       })),
       lastBotMessage:

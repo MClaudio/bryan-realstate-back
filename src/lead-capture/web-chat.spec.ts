@@ -7,7 +7,7 @@ import type { ChatwootEventData } from './dto/chatwoot.dto';
 /** Chat de la página web (bandeja Website de Chatwoot). */
 describe('chat de la página web', () => {
   const processor = new ChatwootProcessor(
-    ...(Array.from({ length: 10 }, () => ({})) as ConstructorParameters<typeof ChatwootProcessor>),
+    ...(Array.from({ length: 11 }, () => ({})) as ConstructorParameters<typeof ChatwootProcessor>),
   ) as unknown as {
     channelOf(t: string | undefined, line: null): LeadChannel | null;
     identityFor(c: LeadChannel, d: Partial<ChatwootEventData>): { kind: IdentityKind; externalId: string } | null;

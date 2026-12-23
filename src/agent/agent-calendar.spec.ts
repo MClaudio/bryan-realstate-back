@@ -68,7 +68,9 @@ describe('AgentCalendarService.book: propiedad de la cita', () => {
       propertyDetail: jest.fn(async (code: string) =>
         code === '01'
           ? { encontrada: true, codigo: '01' }
-          : { encontrada: false, nota: 'no' },
+          : code === '02'
+            ? { encontrada: true, estado: 'vendida', codigo: '02' }
+            : { encontrada: false, nota: 'no' },
       ),
       registerAppointment: jest.fn(async () => ({
         ok: true,
@@ -105,6 +107,19 @@ describe('AgentCalendarService.book: propiedad de la cita', () => {
       claims,
       expect.objectContaining({ propertyCode: '01' }),
     );
+  });
+
+  it('propiedad vendida: no se agenda, ni como "por confirmar"', async () => {
+    const { service, tools } = make('02');
+    await expect(service.book(claims, { inicio })).resolves.toMatchObject({
+      ok: false,
+      motivo: 'propiedad_no_disponible',
+    });
+    expect(tools.registerAppointment).not.toHaveBeenCalled();
+    // Si pide otra que sí está disponible, vale esa.
+    await expect(
+      service.book(claims, { inicio, codigo: '01' }),
+    ).resolves.toMatchObject({ ok: true, cita: { propiedad: '01' } });
   });
 
   it('sin código y sin propiedad de interés: queda por confirmar, sin inventar un código', async () => {
