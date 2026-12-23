@@ -3,6 +3,7 @@ import {
   AppointmentStatus,
   MessageDirection,
   MessageSender,
+  PropertyStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -136,6 +137,7 @@ export class ReplyAuditService {
           phone: true,
           property: {
             select: {
+              status: true,
               propertyType: true,
               referenceSector: true,
               landArea: true,
@@ -227,6 +229,12 @@ export class ReplyAuditService {
     const p = lead?.property;
     const propertyFacts = p
       ? {
+          estado:
+            p.status === PropertyStatus.Vendido
+              ? 'vendida'
+              : p.status === PropertyStatus.Negociacion
+                ? 'en_negociacion'
+                : 'disponible',
           tipo: p.propertyType,
           canton: p.city?.name ?? null,
           sector: p.referenceSector,

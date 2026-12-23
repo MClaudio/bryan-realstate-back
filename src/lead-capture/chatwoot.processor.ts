@@ -10,6 +10,7 @@ import {
   MessageDirection,
   MessageSender,
   Prisma,
+  SocialPlatform,
   WhatsappLine,
   WhatsappLineCode,
 } from '@prisma/client';
@@ -22,6 +23,7 @@ import { ClientFlowService } from './client-flow.service';
 import { ContactGuardService } from './contact-guard.service';
 import { KeywordMatcherService } from './keyword-matcher.service';
 import { OutreachRepliesService } from './outreach-replies.service';
+import { SHARED_POST_TYPE, SharedPostService } from './shared-post.service';
 import { WhatsappLinesService } from './whatsapp-lines.service';
 import type { ChatwootEventData } from './dto/chatwoot.dto';
 import { toE164 } from './utils/phone';
@@ -82,6 +84,7 @@ export class ChatwootProcessor implements OnModuleInit {
     private readonly n8n: N8nClientService,
     private readonly alertReplies: AlertRepliesService,
     private readonly outreachReplies: OutreachRepliesService,
+    private readonly sharedPosts: SharedPostService,
   ) {}
 
   onModuleInit(): void {
@@ -200,30 +203,33 @@ export class ChatwootProcessor implements OnModuleInit {
     });
 
     const sentAt = this.toDate(msg.createdAt);
+    const commentDmRef = incoming ? null : this.commentDmRef(channel, msg);
     const senderType = incoming
       ? MessageSender.CONTACT
-      : msg.senderType === 'agent_bot'
+      : msg.senderType === 'agent_bot' || commentDmRef
         ? MessageSender.BOT
         : MessageSender.AGENT;
     const content = (msg.content ?? '').trim() || msg.transcription?.trim() || this.attachmentLabel(msg) || null;
-    const { created } = await this.core.addMessage({
+    const attachments = (msg.attachments ?? []).map((a) => ({
+      type: a.fileType ?? 'file',
+      url: a.dataUrl ?? null,
+      transcription: msg.transcription ?? null,
+    }));
+    const { message, created } = await this.core.addMessage({
       conversationId: conversation.id,
       externalId: `cw:${msg.id}`,
       direction: incoming ? MessageDirection.IN : MessageDirection.OUT,
       senderType,
       content,
-      attachments: msg.attachments?.length
-        ? (msg.attachments.map((a) => ({ type: a.fileType ?? 'file', url: a.dataUrl ?? null, transcription: msg.transcription ?? null })) as Prisma.InputJsonValue)
-        : undefined,
+      attachments: attachments.length ? attachments : undefined,
       sentAt,
     });
     if (!created) return 'IGNORED';
 
-    // Lead: el de la persona, o el del código de referencia (une comentario/TikTok con WhatsApp).
     // Lead: el del código de referencia (une comentario de FB/IG/TikTok con este chat) o el de la persona.
     let lead: Lead;
     let leadCreated = false;
-    const linked = incoming ? await this.core.linkByRefCode(identity, findRefCode(content), channel) : null;
+    const linked = await this.core.linkByRefCode(identity, incoming ? findRefCode(content) : commentDmRef, channel);
     if (linked) {
       lead = linked;
     } else {
@@ -246,16 +252,51 @@ export class ChatwootProcessor implements OnModuleInit {
     if (!incoming && senderType === MessageSender.AGENT && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
     if (!incoming && senderType === MessageSender.BOT && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
 
-    if (incoming && !lead.propertyId && content) {
+    // Publicación compartida (enlace, post o reel): manda sobre la propiedad anterior, porque ahora pregunta por esta.
+    const shared = incoming
+      ? await this.sharedPosts.identify({
+          text: msg.content,
+          attachments: msg.attachments?.map((a) => ({ fileType: a.fileType, url: a.dataUrl, title: a.title })),
+        })
+      : null;
+    if (shared) {
+      await this.prisma.message.update({
+        where: { id: message.id },
+        data: {
+          attachments: [
+            ...attachments,
+            { type: SHARED_POST_TYPE, url: shared.url, title: shared.title, propertyId: shared.propertyId },
+          ],
+        },
+      });
+      await this.core.addEvent(
+        lead.id,
+        'publicacion_compartida',
+        { url: shared.url, titulo: shared.title, propertyId: shared.propertyId, via: shared.via },
+        'sistema',
+      );
+    }
+    if (shared?.propertyId) {
+      leadUpdate.property = { connect: { id: shared.propertyId } };
+      if (shared.socialPostId) leadUpdate.socialPost = { connect: { id: shared.socialPostId } };
+    } else if (incoming && !lead.propertyId && content) {
       const match = await this.matcher.matchWhatsApp({
         lineCode: line?.code ?? WhatsappLineCode.EMPRESA,
-        text: content,
+        text: [content, shared?.title].filter(Boolean).join(' '),
         referralSourceId: msg.referralSourceId,
       });
       if (match.propertyId) {
         leadUpdate.property = { connect: { id: match.propertyId } };
         if (match.socialPostId) leadUpdate.socialPost = { connect: { id: match.socialPostId } };
         await this.core.addEvent(lead.id, 'palabra_clave', match, 'sistema');
+      } else if (!shared && (channel === LeadChannel.MESSENGER || channel === LeadChannel.INSTAGRAM)) {
+        const platform = channel === LeadChannel.INSTAGRAM ? SocialPlatform.INSTAGRAM : SocialPlatform.FACEBOOK;
+        const commented = await this.sharedPosts.fromRecentComment(platform, identityRef.externalId);
+        if (commented?.propertyId) {
+          leadUpdate.property = { connect: { id: commented.propertyId } };
+          if (commented.socialPostId) leadUpdate.socialPost = { connect: { id: commented.socialPostId } };
+          await this.core.addEvent(lead.id, 'publicacion_comentada', commented, 'sistema');
+        }
       }
     }
     lead = await this.prisma.lead.update({ where: { id: lead.id }, data: leadUpdate });
@@ -400,6 +441,18 @@ export class ChatwootProcessor implements OnModuleInit {
     if (conversation && !conversation.botPaused) {
       await this.prisma.conversation.update({ where: { id: conversation.id }, data: { botPaused: true } });
     }
+  }
+
+  /**
+   * El DM automático que BRE-11 envía a quien comentó vuelve por Chatwoot como un mensaje de la página sin autor.
+   * Su enlace de WhatsApp trae el ref del lead del comentario: une este chat con ese lead (y su propiedad), y evita
+   * confundirlo con la respuesta de un asesor, que pausaría al bot.
+   */
+  private commentDmRef(channel: LeadChannel, msg: NonNullable<ChatwootEventData['message']>): string | null {
+    if (channel !== LeadChannel.MESSENGER && channel !== LeadChannel.INSTAGRAM) return null;
+    const text = msg.content ?? '';
+    if (msg.senderType || !text.includes('wa.me/')) return null;
+    return findRefCode(text.replace(/%20/g, ' '));
   }
 
   private toDate(value: number | string | undefined): Date {

@@ -30,7 +30,8 @@ export interface ChatwootEventData {
     private?: boolean;
     senderType?: 'contact' | 'user' | 'agent_bot' | null;
     createdAt?: number | string;
-    attachments?: { fileType?: string; dataUrl?: string }[];
+    /** title: texto de la publicación cuando el cliente comparte una de Facebook (fallback_title) */
+    attachments?: { fileType?: string; dataUrl?: string; title?: string | null }[];
     transcription?: string | null;
     /** content_attributes.external_id: "evo:…" cuando lo publicó el espejo BRE-36 (anti-bucle) */
     externalId?: string | null;

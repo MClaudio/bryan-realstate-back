@@ -25,6 +25,7 @@ import { WhatsappLinesService } from './whatsapp-lines.service';
 import type { EvolutionMessageDataDto } from './dto/evolution.dto';
 import { isGroupOrBroadcastJid, phoneFromJid, toE164 } from './utils/phone';
 import { findRefCode } from './utils/ref-code';
+import { SHARED_POST_TYPE, SharedPostService } from './shared-post.service';
 
 export type EvolutionRoute = 'polo' | 'client' | 'ignored';
 
@@ -57,6 +58,8 @@ export class EvolutionProcessor implements OnModuleInit {
     private readonly clientFlow: ClientFlowService,
     private readonly n8n: N8nClientService,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
+    /** Opcional: en pruebas unitarias no se inyecta. */
+    @Optional() private readonly sharedPosts?: SharedPostService,
   ) {}
 
   /**
@@ -188,8 +191,29 @@ export class EvolutionProcessor implements OnModuleInit {
       });
     }
 
+    // Enlace de una publicación nuestra: manda sobre la propiedad anterior, porque ahora pregunta por esta.
+    const shared =
+      !data.fromMe && !isImport ? ((await this.sharedPosts?.identify({ text: data.text })) ?? null) : null;
+    if (shared) {
+      await this.prisma.message.update({
+        where: { id: message.id },
+        data: {
+          attachments: [{ type: SHARED_POST_TYPE, url: shared.url, title: shared.title, propertyId: shared.propertyId }],
+        },
+      });
+      await this.core.addEvent(
+        lead.id,
+        'publicacion_compartida',
+        { url: shared.url, titulo: shared.title, propertyId: shared.propertyId, via: shared.via },
+        'sistema',
+      );
+    }
+
     // Palabra clave / estado / anuncio / código: solo en mensajes del cliente y si aún no hay propiedad.
-    if (!data.fromMe && !lead.propertyId && content) {
+    if (shared?.propertyId) {
+      leadUpdate.property = { connect: { id: shared.propertyId } };
+      if (shared.socialPostId) leadUpdate.socialPost = { connect: { id: shared.socialPostId } };
+    } else if (!data.fromMe && !lead.propertyId && content) {
       const match = await this.matcher.matchWhatsApp({
         lineCode: line.code,
         text: content,
