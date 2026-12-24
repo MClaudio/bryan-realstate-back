@@ -230,8 +230,9 @@ export class ChatwootProcessor implements OnModuleInit {
     let lead: Lead;
     let leadCreated = false;
     const linked = await this.core.linkByRefCode(identity, incoming ? findRefCode(content) : commentDmRef, channel);
-    if (linked) {
-      lead = linked;
+    const known = linked ?? (incoming ? null : await this.core.farewellLead(conversation, identity.id, sentAt));
+    if (known) {
+      lead = known;
     } else {
       const ensured = await this.core.ensureLead({
         identity,
@@ -317,7 +318,9 @@ export class ChatwootProcessor implements OnModuleInit {
       if (reply || outreach) lead = await this.prisma.lead.findUniqueOrThrow({ where: { id: lead.id } });
     }
 
-    const paused = await this.isPausedByState(data, conversation);
+    // Lead nuevo de alguien cuyo lead anterior se cerró: la pausa era de aquella atención.
+    const resume = incoming && (await this.core.endsPauseOfClosedLead(conversation, lead.id));
+    const paused = await this.isPausedByState(data, resume ? { ...conversation, botPaused: false } : conversation);
     const labelPresent = (data.conversation.labels ?? []).includes(HUMAN_LABEL);
     conversation = await this.prisma.conversation.update({
       where: { id: conversation.id },

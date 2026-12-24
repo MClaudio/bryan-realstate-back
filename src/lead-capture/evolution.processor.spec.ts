@@ -166,6 +166,7 @@ describe('EvolutionProcessor.handle: mensajes que salen del teléfono de ventas'
       upsertConversation: jest.fn(async () => ({ id: 'conv-1', leadId: 'lead-1', botPaused: false })),
       addMessage: jest.fn(async () => ({ created, message: { id: 'msg-1', externalId: 'evo:asesor:ABC' } })),
       ensureLead: jest.fn(async () => ({ lead: { id: 'lead-1', firstResponseAt: new Date() }, created: false })),
+      farewellLead: jest.fn(async () => null),
       pauseConversation: jest.fn(async () => true),
     };
     const p = new EvolutionProcessor(
@@ -192,5 +193,64 @@ describe('EvolutionProcessor.handle: mensajes que salen del teléfono de ventas'
     const { send, core } = build(false);
     await expect(send()).resolves.toBe('IGNORED');
     expect(core.pauseConversation).not.toHaveBeenCalled();
+  });
+});
+
+describe('EvolutionProcessor.handle: el lead anterior ya se cerró', () => {
+  const build = (opts: { farewell?: boolean; resume?: boolean } = {}) => {
+    const core = {
+      upsertIdentity: jest.fn(async () => ({ id: 'i-1', displayName: null })),
+      upsertConversation: jest.fn(async () => ({ id: 'conv-1', leadId: 'viejo', botPaused: true })),
+      addMessage: jest.fn(async () => ({ created: true, message: { id: 'msg-1', externalId: 'evo:asesor:ABC' } })),
+      linkByRefCode: jest.fn(async () => null),
+      ensureLead: jest.fn(async () => ({ lead: { id: 'nuevo', propertyId: 'p-1' }, created: true })),
+      farewellLead: jest.fn(async () => (opts.farewell ? { id: 'viejo', firstResponseAt: new Date() } : null)),
+      endsPauseOfClosedLead: jest.fn(async () => opts.resume ?? true),
+      pauseConversation: jest.fn(async () => true),
+      notifyOwnerOrAdmins: jest.fn(async () => true),
+    };
+    const prisma = {
+      lead: { update: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
+      conversation: { update: jest.fn(async (_: unknown) => ({})), findUniqueOrThrow: jest.fn(async () => ({ id: 'conv-1' })) },
+    };
+    const clientFlow = { onIncoming: jest.fn(async (_: unknown) => undefined) };
+    const p = new EvolutionProcessor(
+      prisma as never,
+      { register: jest.fn() } as never,
+      lines as never,
+      guard as never,
+      core as never,
+      {} as never,
+      clientFlow as never,
+      { enabled: false } as never,
+    );
+    const send = (over: object = {}) => p.handle({ payload: msg({ instance: 'asesor', ...over }) } as never);
+    return { send, core, prisma, clientFlow };
+  };
+
+  it('el cliente vuelve a escribir: el chat pasa al lead nuevo y el asistente retoma', async () => {
+    const t = build();
+    await t.send();
+    expect(t.prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: 'conv-1' },
+      data: { lead: { connect: { id: 'nuevo' } }, botPaused: false },
+    });
+    expect(t.clientFlow.onIncoming).toHaveBeenCalledWith(expect.objectContaining({ lead: { id: 'nuevo' } }));
+  });
+
+  it('si un asesor había retomado el chat, pasa al lead nuevo pero sigue pausado', async () => {
+    const t = build({ resume: false });
+    await t.send();
+    expect(t.prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: 'conv-1' },
+      data: { lead: { connect: { id: 'nuevo' } } },
+    });
+  });
+
+  it('la despedida del asesor no abre un lead nuevo ni mueve el chat', async () => {
+    const t = build({ farewell: true });
+    await t.send({ fromMe: true });
+    expect(t.core.ensureLead).not.toHaveBeenCalled();
+    expect(t.prisma.conversation.update).not.toHaveBeenCalled();
   });
 });

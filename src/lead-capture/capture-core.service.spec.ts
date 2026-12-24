@@ -157,3 +157,46 @@ describe('CaptureCoreService.pauseLead', () => {
     expect(prisma.leadEvent.create).toHaveBeenCalledTimes(events);
   });
 });
+
+describe('CaptureCoreService: el cliente vuelve después de cerrar su lead', () => {
+  const closedAt = new Date('2026-12-20T15:00:00Z');
+  const later = (hours: number) => new Date(closedAt.getTime() + hours * 3600_000);
+  const make = (opts: { stage?: string; open?: object | null; closed?: boolean; resumed?: number } = {}) => {
+    const prisma = {
+      lead: {
+        findUnique: jest.fn(async () => ({ id: 'viejo', stage: opts.stage ?? 'GANADO' })),
+        findFirst: jest.fn(async () => opts.open ?? null),
+      },
+      leadEvent: { findFirst: jest.fn(async () => (opts.closed === false ? null : { createdAt: closedAt })) },
+      message: { count: jest.fn(async (_: unknown) => opts.resumed ?? 0) },
+    };
+    return { core: new CaptureCoreService(prisma as never, {} as never), prisma };
+  };
+  const chat = { id: 'c-1', leadId: 'viejo', botPaused: true };
+
+  it('la despedida del asesor se queda en el lead cerrado', async () => {
+    await expect(make().core.farewellLead(chat, 'i-1', later(2))).resolves.toMatchObject({ id: 'viejo' });
+  });
+
+  it('no es despedida: pasó un día, el lead sigue abierto, o la persona ya tiene otro lead', async () => {
+    await expect(make().core.farewellLead(chat, 'i-1', later(25))).resolves.toBeNull();
+    await expect(make({ stage: 'NEGOCIACION' }).core.farewellLead(chat, 'i-1', later(2))).resolves.toBeNull();
+    await expect(make({ open: { id: 'nuevo' } }).core.farewellLead(chat, 'i-1', later(2))).resolves.toBeNull();
+    await expect(make().core.farewellLead({ leadId: null }, 'i-1', later(2))).resolves.toBeNull();
+  });
+
+  it('el lead nuevo no hereda la pausa del cerrado, tampoco en los que se cerraron antes de este cambio', async () => {
+    await expect(make().core.endsPauseOfClosedLead(chat, 'nuevo')).resolves.toBe(true);
+    await expect(make({ closed: false }).core.endsPauseOfClosedLead(chat, 'nuevo')).resolves.toBe(true);
+  });
+
+  it('la pausa se mantiene en el mismo lead, si el anterior sigue abierto o si un asesor retomó el chat', async () => {
+    await expect(make().core.endsPauseOfClosedLead(chat, 'viejo')).resolves.toBe(false);
+    await expect(make({ stage: 'NEGOCIACION' }).core.endsPauseOfClosedLead(chat, 'nuevo')).resolves.toBe(false);
+    const { core, prisma } = make({ resumed: 1 });
+    await expect(core.endsPauseOfClosedLead(chat, 'nuevo')).resolves.toBe(false);
+    expect(prisma.message.count).toHaveBeenCalledWith({
+      where: { conversationId: 'c-1', senderType: 'AGENT', sentAt: { gt: later(24) } },
+    });
+  });
+});

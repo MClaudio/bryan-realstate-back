@@ -8,6 +8,8 @@ const build = (
   opts: {
     mirror?: boolean;
     conversation?: Record<string, unknown>;
+    /** El lead anterior del chat ya se cerró. */
+    closed?: boolean;
   } = {},
 ) => {
   const conversation = {
@@ -22,7 +24,10 @@ const build = (
   };
   const lead = { id: 'lead-1', propertyId: 'p-1', firstResponseAt: null };
   const prisma = {
-    message: { update: jest.fn(), count: jest.fn(async () => 0) },
+    message: {
+      update: jest.fn(),
+      count: jest.fn(async () => (opts.closed ? 3 : 0)),
+    },
     lead: { update: jest.fn(async () => lead) },
     conversation: {
       findUnique: jest.fn(async () => conversation),
@@ -42,6 +47,10 @@ const build = (
     })),
     linkByRefCode: jest.fn(async () => null),
     ensureLead: jest.fn(async () => ({ lead, created: false })),
+    farewellLead: jest.fn(async () =>
+      opts.closed ? { ...lead, id: 'viejo' } : null,
+    ),
+    endsPauseOfClosedLead: jest.fn(async () => !!opts.closed),
     addEvent: jest.fn(async () => ({})),
     pauseConversation: jest.fn(async () => true),
   };
@@ -179,6 +188,27 @@ describe('Etiqueta "humano" en las demás bandejas', () => {
       'conv-1',
       'lead-1',
       'etiqueta_humano',
+    );
+  });
+});
+
+describe('El lead anterior del chat ya se cerró (ganado o perdido)', () => {
+  const conversation = { leadId: 'viejo', botPaused: true };
+
+  it('el cliente vuelve a escribir: chat en el lead nuevo y asistente activo, aunque un asesor lo hubiera atendido', async () => {
+    const t = build({ closed: true, conversation });
+    await t.send([], { messageType: 'incoming' });
+    expect(t.clientFlow.onIncoming.mock.calls[0][0].conversation).toMatchObject(
+      { leadId: 'lead-1', botPaused: false },
+    );
+  });
+
+  it('la despedida del asesor se queda en el lead cerrado y no abre otro', async () => {
+    const t = build({ closed: true, conversation });
+    await t.send([], { messageType: 'outgoing', senderType: 'user' });
+    expect(t.core.ensureLead).not.toHaveBeenCalled();
+    expect(t.prisma.lead.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'viejo' } }),
     );
   });
 });

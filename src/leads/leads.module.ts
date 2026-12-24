@@ -5,6 +5,9 @@ import { LeadCaptureModule } from '../lead-capture/lead-capture.module';
 import { InternalModule } from '../internal/internal.module';
 import { LeadsController } from './leads.controller';
 import { LeadsService } from './leads.service';
+import { LeadOutcomeService } from './lead-outcome.service';
+import { MyWorkController } from './my-work.controller';
+import { MyWorkService } from './my-work.service';
 import { AppointmentsController } from './appointments.controller';
 import { AppointmentsService } from './appointments.service';
 import { LeadReportsController } from './lead-reports.controller';
@@ -16,7 +19,7 @@ import { OutreachModule } from '../outreach/outreach.module';
 /** Gestión de captación: Leads, Citas, Reportes e Integraciones. */
 @Module({
   imports: [ClientsModule, NotificationsModule, LeadCaptureModule, InternalModule, GoogleCalendarModule, OutreachModule],
-  controllers: [LeadsController, AppointmentsController, LeadReportsController, IntegrationsController],
-  providers: [LeadsService, AppointmentsService, LeadReportsService],
+  controllers: [LeadsController, AppointmentsController, LeadReportsController, IntegrationsController, MyWorkController],
+  providers: [LeadsService, AppointmentsService, LeadReportsService, LeadOutcomeService, MyWorkService],
 })
 export class LeadsModule {}

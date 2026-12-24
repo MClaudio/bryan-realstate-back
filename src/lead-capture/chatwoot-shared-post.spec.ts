@@ -39,6 +39,8 @@ describe('ChatwootProcessor: publicación compartida', () => {
       })),
       linkByRefCode: jest.fn(async () => null),
       ensureLead: jest.fn(async () => ({ lead, created: false })),
+      farewellLead: jest.fn(async () => null),
+      endsPauseOfClosedLead: jest.fn(async () => false),
       addEvent: jest.fn(async () => ({})),
       notifyLead: jest.fn(async () => undefined),
       pauseConversation: jest.fn(async () => true),
