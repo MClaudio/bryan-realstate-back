@@ -105,7 +105,7 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
   const build = (created: boolean) => {
     const asesorLine = { code: WhatsappLineCode.ASESOR, isActive: true, chatwootInboxId: 1 };
     const n8n = { enabled: true, call: jest.fn(async () => ({ ok: true, data: { chatwootConversationId: 55 } })) };
-    const prisma = { conversation: { updateMany: jest.fn(async () => ({ count: 1 })) }, contactIdentity: { update: jest.fn(async () => ({})) } };
+    const prisma = { lead: { updateMany: jest.fn(async () => ({ count: 1 })) }, conversation: { updateMany: jest.fn(async () => ({ count: 1 })) }, contactIdentity: { update: jest.fn(async () => ({})) } };
     const core = {
       upsertConversation: jest.fn(async () => ({ id: 'conv-1', leadId: 'lead-1', botPaused: false })),
       pauseConversation: jest.fn(async () => true),
@@ -150,6 +150,15 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
     await processor.registerOutbound({ ...base, senderType: 'AGENT' });
     expect(n8n.call).not.toHaveBeenCalled();
     expect(core.pauseConversation).toHaveBeenCalledWith('conv-1', 'lead-1', 'asesor_chatwoot');
+  });
+
+  it.each(['BOT', 'AGENT'] as const)('la respuesta (%s) deja el lead como atendido', async (senderType) => {
+    const { processor, prisma } = build(true);
+    await processor.registerOutbound({ ...base, senderType });
+    expect(prisma.lead.updateMany).toHaveBeenCalledWith({
+      where: { id: 'lead-1', firstResponseAt: null },
+      data: { firstResponseAt: sentAt },
+    });
   });
 
   it('un mensaje ya registrado (duplicado) no se refleja otra vez', async () => {
