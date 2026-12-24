@@ -298,6 +298,13 @@ export class EvolutionProcessor implements OnModuleInit {
       content: input.text ?? null,
       sentAt: input.sentAt ? new Date(input.sentAt) : new Date(),
     });
+    // Estos envíos no pasan por handle() (su eco se descarta): sin esto, el lead seguiría "sin atender".
+    if (created && conversation.leadId) {
+      await this.prisma.lead.updateMany({
+        where: { id: conversation.leadId, firstResponseAt: null },
+        data: { firstResponseAt: message.sentAt },
+      });
+    }
     // AGENT solo llega de BRE-36: es lo que un asesor respondió desde Chatwoot.
     if (input.senderType === 'AGENT') {
       await this.core.pauseConversation(conversation.id, conversation.leadId, 'asesor_chatwoot');
