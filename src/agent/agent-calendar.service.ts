@@ -8,6 +8,7 @@ import {
   googleErrorText,
 } from '../google-calendar/appointment-google-sync.service';
 import type { ConversationClaims } from './conversation-token';
+import { spokenWhen } from './spoken-when';
 
 /**
  * Agenda de visitas para el asistente de WhatsApp.
@@ -84,15 +85,8 @@ export const parseVisitStart = (raw: string | null | undefined): number => {
   return Date.parse(s);
 };
 
-const fmt = (ms: number) =>
-  new Date(ms).toLocaleString('es-EC', {
-    timeZone: 'America/Guayaquil',
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/** Lo que lee el cliente: "mañana a las 09:00 a. m.", "este sábado…" (nunca "viernes, 25 de diciembre"). */
+const fmt = (ms: number) => spokenWhen(new Date(ms), new Date());
 
 /** Un horario choca si la visita, con el margen de traslado antes y después, cruza algo ocupado. */
 const clashes = (t: number, durMs: number, marginMs: number, busy: Busy[]) =>
@@ -194,7 +188,7 @@ export class AgentCalendarService {
       return opciones.length
         ? {
             opciones,
-            nota: 'Ofrece SOLO estas opciones, con su texto tal cual. Para agendar usa el campo inicio exacto.',
+            nota: 'Ofrece SOLO estas opciones, cada una en su línea y con su texto tal cual (sin agregar la fecha). Para agendar usa el campo inicio exacto.',
           }
         : {
             opciones: [],

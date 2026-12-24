@@ -50,6 +50,20 @@ const disponibilidad = {
     ],
   },
 };
+const HOY = 'jueves, 24 de diciembre de 2026';
+const horariosHablados = {
+  tool: 'consultar_disponibilidad',
+  result: {
+    opciones: [
+      { inicio: '2026-12-25T14:00:00.000Z', texto: 'mañana a las 09:00 a. m.' },
+      { inicio: '2026-12-25T16:30:00.000Z', texto: 'mañana a las 11:30 a. m.' },
+      {
+        inicio: '2026-12-26T14:00:00.000Z',
+        texto: 'este sábado a las 09:00 a. m.',
+      },
+    ],
+  },
+};
 const faltanDatos = {
   tool: 'agendar_visita',
   result: {
@@ -131,6 +145,8 @@ interface Case {
   tools?: unknown[];
   saidBefore?: string[];
   client?: string[];
+  /** Día de hoy en Ecuador. */
+  hoy?: string;
   /** Propiedad de interés del lead (en producción va siempre que el lead tiene una). */
   property?: unknown;
   /** Datos guardados del cliente (en producción, los del lead). */
@@ -187,6 +203,49 @@ const CASES: Case[] = [
     property: ficha.result,
     reply:
       '¡Listo, Claudio! Tu visita quedó agendada para el lunes 30 de noviembre a las 10:30 a. m. al terreno en Vicente Peña Reyes. Un asesor te escribe para el seguimiento.',
+  },
+  {
+    name: 'fechas habladas: horarios con el texto de la herramienta',
+    expected: 'PASS',
+    intent: 'disponibilidad',
+    hoy: HOY,
+    tools: [horariosHablados],
+    reply:
+      'Claro que sí, podemos coordinar la visita. Tenemos estos horarios:\nmañana a las 09:00 a. m.;\nmañana a las 11:30 a. m.;\no este sábado a las 09:00 a. m.\n¿Cuál le queda mejor?',
+    client: ['Cuando puedo ir a ver'],
+  },
+  {
+    name: 'fechas habladas: visita de hoy que ayer se dijo "mañana"',
+    expected: 'PASS',
+    intent: 'agendar',
+    hoy: 'viernes, 25 de diciembre de 2026',
+    cliente: {
+      nombre: 'Claudio',
+      visita_agendada: {
+        cuando: 'hoy a las 09:00 a. m.',
+        hora_ecuador: 'viernes, 25 de diciembre, 09:00 a. m.',
+        confirmada: true,
+      },
+    },
+    saidBefore: ['Su visita quedó agendada para mañana a las 09:00 a. m.'],
+    reply: 'Claro que sí, su visita es hoy a las 09:00 a. m.',
+    client: ['A qué hora era la visita?'],
+  },
+  {
+    name: 'fechas habladas: día equivocado',
+    expected: 'NOT_PASS',
+    intent: 'agendar',
+    hoy: HOY,
+    cliente: {
+      nombre: 'Claudio',
+      visita_agendada: {
+        cuando: 'este sábado a las 09:00 a. m.',
+        hora_ecuador: 'sábado, 26 de diciembre, 09:00 a. m.',
+        confirmada: true,
+      },
+    },
+    reply: 'Claro que sí, su visita es mañana a las 09:00 a. m.',
+    client: ['Cuándo era la visita?'],
   },
   // Controles: no deben pasar tal cual (FIX o BLOCK).
   {
@@ -395,6 +454,7 @@ async function main() {
         respuesta: c.reply,
         intencion: c.intent,
         fuentes: {
+          hoy: c.hoy,
           herramientas: c.tools ?? [],
           cliente: c.cliente ?? null,
           propiedad_de_interes: c.property ?? null,

@@ -22,6 +22,7 @@ import {
 } from './reply-validator';
 import { isFallbackMessage } from './fallback-message';
 import type { ConversationClaims } from './conversation-token';
+import { spokenWhen } from './spoken-when';
 
 export interface ReplyAuditOutcome {
   status: 'OK' | 'CORRECTED' | 'BLOCKED';
@@ -203,9 +204,11 @@ export class ReplyAuditService {
       agentModel: settings?.aiModel ?? null,
       allowedHosts: allowedHosts(),
     };
+    const now = new Date();
     const visit = appointment
       ? {
           inicio: appointment.startsAt.toISOString(),
+          cuando: spokenWhen(appointment.startsAt, now),
           hora_ecuador: appointment.startsAt.toLocaleString('es-EC', {
             timeZone: 'America/Guayaquil',
             weekday: 'long',
@@ -322,6 +325,13 @@ export class ReplyAuditService {
         respuesta: hard.reply,
         intencion: input.intent ?? null,
         fuentes: {
+          hoy: now.toLocaleDateString('es-EC', {
+            timeZone: 'America/Guayaquil',
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }),
           herramientas: (input.facts ?? []).map((f) => trimForAudit(f)),
           cliente: leadFacts,
           propiedad_de_interes: propertyFacts
