@@ -7,6 +7,7 @@ import { ClientCriteriaAiService } from './client-criteria-ai.service';
 import { OpenAiUsageService } from './openai-usage.service';
 import { PropertyAlertMessageAiService } from './property-alert-message-ai.service';
 import { AiController } from './ai.controller';
+import { HandoffNoteAiService } from './handoff-note-ai.service';
 import { ReplyAuditorAiService } from './reply-auditor-ai.service';
 
 @Module({
@@ -19,6 +20,7 @@ import { ReplyAuditorAiService } from './reply-auditor-ai.service';
     OpenAiUsageService,
     PropertyAlertMessageAiService,
     ReplyAuditorAiService,
+    HandoffNoteAiService,
   ],
   exports: [
     ContactAiParserService,
@@ -26,6 +28,7 @@ import { ReplyAuditorAiService } from './reply-auditor-ai.service';
     ClientCriteriaAiService,
     PropertyAlertMessageAiService,
     ReplyAuditorAiService,
+    HandoffNoteAiService,
   ],
 })
 export class AiModule {}

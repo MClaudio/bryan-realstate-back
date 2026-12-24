@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import OpenAI from 'openai';
 import aiConfig from './ai.config';
+import { samplingParams } from './utils/model-params';
 
 const SYSTEM_PROMPT = `Redactas el contenido de un aviso de WhatsApp de Bryan Ulloa Real Estate (Ecuador) para un cliente al que le podría interesar una propiedad recién publicada.
 
@@ -48,7 +49,7 @@ export class PropertyAlertMessageAiService {
       });
       const completion = await this.client.chat.completions.create({
         model: this.config.model,
-        temperature: 0.5,
+        ...samplingParams(this.config.model, 0.5),
         max_completion_tokens: 400,
         response_format: { type: 'json_schema', json_schema: SCHEMA as unknown as OpenAI.ResponseFormatJSONSchema['json_schema'] },
         messages: [

@@ -6,6 +6,7 @@ import { buildContactParserSystemPrompt, CONTACT_PARSER_SCHEMA } from './prompts
 import { formatPhoneNumber } from '../utils/phoneFormatter';
 import { normalizeEmail, normalizeNamePair } from '../sync-contacts/utils/contact-normalization';
 import { asMultilineText, asText, toNumbers, toWords } from './utils/text-guards';
+import { samplingParams } from './utils/model-params';
 
 /** Datos crudos del contacto tal como llegan de Google Contacts o del formulario. */
 export interface RawContactInput {
@@ -158,7 +159,7 @@ export class ContactAiParserService {
   private async requestCompletion(input: RawContactInput): Promise<RawAiOutput | null> {
     const completion = await this.getClient().chat.completions.create({
       model: this.config.model,
-      temperature: this.config.temperature,
+      ...samplingParams(this.config.model, this.config.temperature),
       max_completion_tokens: this.config.maxOutputTokens,
       response_format: {
         type: 'json_schema',

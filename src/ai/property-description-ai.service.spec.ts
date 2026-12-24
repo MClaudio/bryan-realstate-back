@@ -27,6 +27,7 @@ const buildConfig = (enabled = true): AiConfig => ({
     timeoutMs: 1000,
   },
   replyAuditor: { enabled, model: null, timeoutMs: 1000 },
+  handoffNote: { enabled, model: 'm', visionModel: 'm', timeoutMs: 1000 },
 });
 
 const mockCompletions = (

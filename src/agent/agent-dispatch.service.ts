@@ -16,6 +16,7 @@ import {
 import { Job, Queue, Worker } from 'bullmq';
 import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
+import { DEFAULT_AGENT_MODEL } from '../ai/ai.config';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { REDIS_CLIENT, buildRedisOptions } from '../redis/redis.module';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../lead-capture/client-flow.service';
 import { WhatsappLinesService } from '../lead-capture/whatsapp-lines.service';
 import { AgentToolsService } from './agent-tools.service';
+import { IncomingImagesService } from './incoming-images.service';
 import { signConversationToken } from './conversation-token';
 import {
   ClientProfile,
@@ -40,6 +42,7 @@ import {
 } from './pending-messages';
 import { whenLabel } from '../outreach/outreach-rules';
 import { sharedPostNote } from '../lead-capture/shared-post.service';
+import { imagesOf, messageTextForAgent } from '../lead-capture/message-images';
 import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
 
 const QUEUE = 'agent-dispatch';
@@ -52,7 +55,8 @@ export const DEBOUNCE_MS = (() => {
   const v = Number(process.env.AGENT_DEBOUNCE_MS);
   return Number.isFinite(v) && v >= 3000 && v <= 60000 ? v : 15000;
 })();
-const LOCK_TTL_SECONDS = 120;
+/** Cubre la espera a n8n (120 s) y, antes, la descarga y descripción de las imágenes. */
+const LOCK_TTL_SECONDS = 180;
 const HISTORY_SIZE = 20;
 
 /**
@@ -74,6 +78,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
     private readonly clientFlow: ClientFlowService,
     private readonly lines: WhatsappLinesService,
     private readonly tools: AgentToolsService,
+    private readonly images: IncomingImagesService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
@@ -212,6 +217,8 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       silencedMessageIds(handoffs),
     );
     if (!pending.length) return null; // ya se respondió todo, o lo que queda le toca a un asesor
+    // Después de saber que toca responder: si el asistente está pausado no se gasta IA en describirlas.
+    await this.images.describe(pending);
 
     const settings = await this.prisma.leadCaptureSettings.findFirst();
     const property = lead.property?.code
@@ -323,9 +330,13 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           : null,
       pendingMessages: pending.map((m) => ({
         id: m.id,
-        text: (m.content ?? '') + sharedPostNote(m.attachments, lead.propertyId),
+        text:
+          messageTextForAgent(m.content, m.attachments) +
+          sharedPostNote(m.attachments, lead.propertyId),
         sentAt: m.sentAt,
       })),
+      /** BRE-31 pasa siempre la conversación a una persona, aunque el agente no llame a la herramienta. */
+      hasImages: pending.some((m) => imagesOf(m.attachments).length > 0),
       history: history.map((m) => ({
         id: m.id,
         role:
@@ -341,7 +352,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
             ? `${FALLBACK_HISTORY_NOTE} ${m.content ?? ''}`
             : (waitingAdvisor.has(m.id)
                 ? PENDING_ADVISOR_NOTE
-                : (m.content ?? '')) +
+                : messageTextForAgent(m.content, m.attachments)) +
               sharedPostNote(m.attachments, lead.propertyId),
         sentAt: m.sentAt,
       })),
@@ -349,7 +360,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         [...history].reverse().find((m) => m.senderType === MessageSender.BOT)
           ?.content ?? null,
       settings: {
-        model: settings?.aiModel ?? 'gpt-5.4-mini',
+        model: settings?.aiModel ?? DEFAULT_AGENT_MODEL,
         personaName: settings?.personaName ?? 'Sofía',
         personaStyle: settings?.personaStyle ?? null,
         useTu: settings?.useTuDefault ?? true,

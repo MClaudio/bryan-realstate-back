@@ -1,11 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import OpenAI from 'openai';
-import aiConfig from './ai.config';
+import aiConfig, { DEFAULT_AGENT_MODEL } from './ai.config';
 import {
   HANDOFF_MESSAGE_SYSTEM_PROMPT,
   REPLY_AUDITOR_SYSTEM_PROMPT,
 } from './prompts/reply-auditor.prompt';
+import { samplingParams } from './utils/model-params';
 
 export type AuditVerdict = 'PASS' | 'FIX' | 'BLOCK';
 export const AUDIT_RULES = [
@@ -107,9 +108,6 @@ const HANDOFF_SCHEMA = {
 /** Texto de un campo del JSON del modelo (cualquier otro tipo cuenta como vacío). */
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** Modelos de razonamiento (gpt-5.x, o-series): sin temperature, con reasoning_effort. */
-const isReasoningModel = (model: string) => /^(gpt-5|o\d)/i.test(model);
-
 /**
  * Auditor IA de las respuestas del agente de clientes. Audita contra reglas cerradas (R1–R8) y responde
  * PASS / FIX (corrección mínima) / BLOCK. No opina. Devuelve null si no está disponible (sin API key,
@@ -134,7 +132,7 @@ export class ReplyAuditorAiService {
   }
 
   private modelFor(agentModel?: string | null): string {
-    return this.config.replyAuditor.model || agentModel || this.config.model;
+    return this.config.replyAuditor.model || agentModel || DEFAULT_AGENT_MODEL;
   }
 
   /** Una llamada con salida JSON estricta; null si falla o no llega a tiempo. */
@@ -149,9 +147,7 @@ export class ReplyAuditorAiService {
     const completion = await this.client.chat.completions.create(
       {
         model,
-        ...(isReasoningModel(model)
-          ? { reasoning_effort: 'low' as const }
-          : { temperature: 0 }),
+        ...samplingParams(model, 0, 'low'),
         max_completion_tokens: maxTokens,
         response_format: {
           type: 'json_schema',

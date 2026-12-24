@@ -12,6 +12,7 @@ import { OutreachModule } from '../outreach/outreach.module';
 import { ConversationTokenGuard } from './conversation-token.guard';
 import { AgentSettingsController } from './agent-settings.controller';
 import { AiModule } from '../ai/ai.module';
+import { IncomingImagesService } from './incoming-images.service';
 import { ReplyAuditService } from './reply-audit.service';
 
 /** Agente de ventas IA: despacho a n8n, herramientas internas, auditor de respuestas y configuración. */
@@ -32,6 +33,7 @@ import { ReplyAuditService } from './reply-audit.service';
     AgentDispatchService,
     ConversationTokenGuard,
     ReplyAuditService,
+    IncomingImagesService,
   ],
 })
 export class AgentModule {}

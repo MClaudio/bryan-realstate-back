@@ -45,6 +45,8 @@ type Req = { conversation: ConversationClaims };
 const blockReasonKey = (cid: string) => `bre:agent-block-reason:${cid}`;
 /** Traspaso sin respuesta en este turno: /reply/validate no devuelve ningún mensaje para el cliente. */
 const silentKey = (cid: string) => `bre:agent-silent:${cid}`;
+/** Para el cliente que envió una imagen, si el agente no redactó nada. */
+const IMAGE_ACK = 'Con gusto, permítame revisarlo y en breve le escribimos.';
 
 /**
  * Herramientas del agente de ventas (BRE-31). Todas por POST, con JWT de transporte (n8n) y
@@ -77,8 +79,8 @@ export class AgentToolsController {
 
   @Post('company/info')
   @HttpCode(200)
-  company(@Body() dto: CompanyInfoDto) {
-    return this.tools.companyInfo(dto.tema);
+  company(@Body() _dto: CompanyInfoDto) {
+    return this.tools.companyInfo();
   }
 
   @Post('lead/data')
@@ -129,15 +131,19 @@ export class AgentToolsController {
         detail = null;
       }
     }
-    if (dto.sinRespuesta) {
-      await this.redis.set(silentKey(req.conversation.cid), '1', 'EX', 300);
-    }
-    return this.tools.handoff(
+    const result = await this.tools.handoff(
       req.conversation,
       dto.motivo,
       detail ?? undefined,
       !!dto.sinRespuesta,
+      !!dto.quiereVender,
+      dto.resumen,
     );
+    // Lo decide el servicio: si el cliente envió una imagen, sí se le responde algo breve.
+    if (result.sinRespuesta) {
+      await this.redis.set(silentKey(req.conversation.cid), '1', 'EX', 300);
+    }
+    return result;
   }
 
   @Post('advisor/notify')
@@ -182,6 +188,18 @@ export class AgentToolsController {
         violations: [] as string[],
         blockedStreak: 0,
         escalate: false,
+      };
+    }
+    // El agente no escribió nada y tampoco dejó la consulta pendiente: no hay qué auditar.
+    if (!dto.reply.trim()) {
+      const image = await this.tools.turnHasImages(req.conversation);
+      return {
+        status: 'OK',
+        messages: image ? [IMAGE_ACK] : ([] as string[]),
+        violations: [] as string[],
+        blockedStreak: 0,
+        // Con imagen, BRE-31 ya pasa la conversación (hasImages).
+        escalate: !image,
       };
     }
     const settings = await this.prisma.leadCaptureSettings.findFirst();

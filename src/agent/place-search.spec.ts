@@ -88,3 +88,39 @@ describe('searchByPlace', () => {
     ).toEqual([]);
   });
 });
+
+/** Caso real (23-dic-2026): el cliente preguntó por estas dos y el agente no las ubicó. */
+describe('searchByPlace: Jumpiran y Bullcay', () => {
+  const real: Row[] = [
+    {
+      id: 'jumpiran',
+      sector: 'Sector Jumpiran',
+      texts: ['Terreno en venta en el sector Jumpiran, Gualaceo.'],
+    },
+    {
+      id: 'bullcay',
+      sector: 'Sector Bullcay el Carmen',
+      texts: ['Casa en venta en Sector Bullcay el Carmen, Gualaceo.'],
+    },
+  ];
+  const search = (query: string, list = real) =>
+    searchByPlace(placeTokens(query, CITIES), list, (r) => ({
+      sector: r.sector,
+      texts: r.texts ?? [],
+    })).map((h) => [h.row.id, h.match]);
+
+  it.each(['jumpiran', 'Jumpirán', 'la propiedad en jumpiran', 'Junpiran'])(
+    'ubica "%s"',
+    (q) => expect(search(q)).toEqual([['jumpiran', 'sector']]),
+  );
+
+  it.each(['bullcay', 'la casa en bullcay'])('ubica "%s"', (q) =>
+    expect(search(q)).toEqual([['bullcay', 'sector']]),
+  );
+
+  it('ubica Jumpiran aunque el sector de la ficha sea solo una referencia', () => {
+    const list = [{ ...real[0], sector: 'Cerca de las antenas' }, real[1]];
+    expect(search('Jumpirán', list)).toEqual([['jumpiran', 'descripcion']]);
+    expect(search('Junpiran', list)).toEqual([['jumpiran', 'descripcion']]);
+  });
+});

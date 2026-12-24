@@ -11,6 +11,7 @@ export type N8nFlow =
   | 'bre-31-agente-clientes'
   | 'bre-35-polo'
   | 'bre-36-espejo-evolution'
+  | 'bre-38-eliminar-conversacion'
   | 'bre-40-recordatorio-cita'
   | 'bre-43-seguimiento-lead'
   | 'bre-45-aviso-nueva-propiedad';

@@ -193,7 +193,11 @@ export class EvolutionProcessor implements OnModuleInit {
       await this.prisma.message.update({
         where: { id: message.id },
         data: {
-          attachments: [{ type: SHARED_POST_TYPE, url: shared.url, title: shared.title, propertyId: shared.propertyId }],
+          attachments: [
+            // La captura que acompaña al enlace se conserva: si no se identifica la publicación, la revisa una persona.
+            ...(data.mediaType ? [{ type: data.mediaType, transcription: data.transcription ?? null }] : []),
+            { type: SHARED_POST_TYPE, url: shared.url, title: shared.title, propertyId: shared.propertyId },
+          ],
         },
       });
       await this.core.addEvent(

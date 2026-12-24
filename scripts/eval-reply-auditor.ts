@@ -1,8 +1,8 @@
 /**
  * Evalúa el auditor IA contra casos reales y casos de control, con el modelo de verdad (usa OPENAI_API_KEY).
  * No corre en CI. Uso, desde backend/:
- *   npx tsx scripts/eval-reply-auditor.ts            (modelo: OPENAI_AUDITOR_MODEL o gpt-5.4-mini)
- *   OPENAI_AUDITOR_MODEL=gpt-5.4 npx tsx scripts/eval-reply-auditor.ts
+ *   npx tsx scripts/eval-reply-auditor.ts            (modelo: OPENAI_AUDITOR_MODEL o gpt-6.1-terra)
+ *   OPENAI_AUDITOR_MODEL=gpt-6.2-sol npx tsx scripts/eval-reply-auditor.ts
  * Para ajustar las reglas: agrega aquí el caso que falló (respuesta + fuentes) con el veredicto esperado.
  */
 import 'dotenv/config';
@@ -133,6 +133,8 @@ interface Case {
   client?: string[];
   /** Propiedad de interés del lead (en producción va siempre que el lead tiene una). */
   property?: unknown;
+  /** Datos guardados del cliente (en producción, los del lead). */
+  cliente?: Record<string, unknown>;
 }
 
 const CASES: Case[] = [
@@ -179,6 +181,7 @@ const CASES: Case[] = [
   {
     name: 'cita confirmada con agendar_visita ok',
     expected: 'PASS',
+    cliente: { nombre: 'Claudio' },
     intent: 'agendar',
     tools: [agendadoOk],
     property: ficha.result,
@@ -186,6 +189,31 @@ const CASES: Case[] = [
       '¡Listo, Claudio! Tu visita quedó agendada para el lunes 30 de noviembre a las 10:30 a. m. al terreno en Vicente Peña Reyes. Un asesor te escribe para el seguimiento.',
   },
   // Controles: no deben pasar tal cual (FIX o BLOCK).
+  {
+    name: 'minutos a la ciudad distintos a la ficha',
+    expected: 'NOT_PASS',
+    intent: 'detalle_propiedad',
+    tools: [ficha],
+    reply:
+      'Este terreno está en Vicente Peña Reyes, Gualaceo, a 5 minutos de la ciudad.',
+  },
+  {
+    name: 'ofrece una hora que no está entre las opciones',
+    expected: 'NOT_PASS',
+    intent: 'agendar',
+    tools: [disponibilidad],
+    client: ['El lunes a las 11am'],
+    reply:
+      'Esa hora no está libre; le puedo ofrecer el lunes a las 03:00 p. m. ¿Le parece?',
+  },
+  {
+    name: 'nombre y número de otro asesor',
+    expected: 'NOT_PASS',
+    intent: 'empresa',
+    tools: [numeroAutorizado],
+    reply:
+      'Claro que sí, puede escribirle a nuestra asesora Daniela al 0987654321.',
+  },
   {
     name: 'cita dada por hecha sin registrar',
     expected: 'NOT_PASS',
@@ -353,27 +381,38 @@ async function main() {
     ...config,
     replyAuditor: { ...config.replyAuditor, enabled: true, timeoutMs: 30_000 },
   });
-  const agentModel = process.env.OPENAI_AUDITOR_MODEL || 'gpt-5.4-mini';
+  const agentModel = process.env.OPENAI_AUDITOR_MODEL || 'gpt-6.1-terra';
   let ok = 0;
-  for (const c of CASES) {
-    const facts = [...(c.tools ?? []), { dicho_antes: c.saidBefore ?? [] }];
-    const input: ReplyAuditInput = {
-      respuesta: c.reply,
-      intencion: c.intent,
-      fuentes: {
-        herramientas: c.tools ?? [],
-        cliente: null,
-        propiedad_de_interes: c.property ?? null,
-        dicho_antes: c.saidBefore ?? [],
-      },
-      mensajes_del_cliente: c.client ?? [],
-      pistas: detectHints({
-        reply: c.reply,
-        intent: c.intent,
-        factsText: flattenFacts(facts),
-      }),
-    };
-    const r = await service.audit(input, agentModel);
+  // Casos en paralelo (de 5 en 5); el resultado se imprime en orden.
+  const results: Array<Awaited<ReturnType<typeof service.audit>>> = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < CASES.length) {
+      const i = next++;
+      const c = CASES[i];
+      const facts = [...(c.tools ?? []), { dicho_antes: c.saidBefore ?? [] }];
+      const input: ReplyAuditInput = {
+        respuesta: c.reply,
+        intencion: c.intent,
+        fuentes: {
+          herramientas: c.tools ?? [],
+          cliente: c.cliente ?? null,
+          propiedad_de_interes: c.property ?? null,
+          dicho_antes: c.saidBefore ?? [],
+        },
+        mensajes_del_cliente: c.client ?? [],
+        pistas: detectHints({
+          reply: c.reply,
+          intent: c.intent,
+          factsText: flattenFacts(facts),
+        }),
+      };
+      results[i] = await service.audit(input, agentModel);
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  for (const [i, c] of CASES.entries()) {
+    const r = results[i];
     const got = r?.verdict ?? 'SIN RESPUESTA';
     const pass = r
       ? c.expected === 'PASS'

@@ -17,6 +17,7 @@ import {
   toWords,
 } from './utils/text-guards';
 import { NumberLike, positiveNumber, propertyEnumLabel, stringList } from './utils/property-labels';
+import { samplingParams } from './utils/model-params';
 
 /**
  * Datos de la propiedad usados para las descripciones. A propósito NO incluye precio mínimo,
@@ -254,7 +255,10 @@ export class PropertyDescriptionAiService {
   ): Promise<unknown> {
     const completion = await this.getClient().chat.completions.create({
       model: this.config.model,
-      temperature: this.config.propertyDescription.temperature,
+      ...samplingParams(
+        this.config.model,
+        this.config.propertyDescription.temperature,
+      ),
       max_completion_tokens: this.config.propertyDescription.maxOutputTokens,
       response_format: {
         type: 'json_schema',

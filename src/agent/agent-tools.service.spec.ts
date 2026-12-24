@@ -5,6 +5,7 @@ jest.mock('../recommendations/recommendations-queue.service', () => ({
 
 import { BadRequestException } from '@nestjs/common';
 import { IdentityKind, LeadStage, MessageDirection } from '@prisma/client';
+import { AgentToolsController } from './agent-tools.controller';
 import { AgentToolsService } from './agent-tools.service';
 import { BLOCK_START } from './client-profile';
 
@@ -24,6 +25,11 @@ const makeWorld = (
     existingClientByPhone?: { id: string } | null;
     properties?: Record<string, unknown>[];
     propertyId?: string | null;
+    /** Mensajes del cliente en el turno (claims.mids). */
+    turn?: { content: string | null; attachments?: unknown }[];
+    channel?: string;
+    /** Resumen de respaldo que redacta la IA cuando el agente no lo dio. */
+    aiSummary?: string | null;
     /** La propiedad de interés del lead ya se vendió. */
     interestSold?: boolean;
     /** Propiedad vendida o en negociación (no ofertable). */
@@ -81,8 +87,16 @@ const makeWorld = (
       findUnique: jest.fn(async () => message),
       findFirst: jest.fn(async () => ({
         content: '¿de qué junta es el agua?',
-        conversation: { channel: 'WHATSAPP_ASESOR' },
+        conversation: { channel: over.channel ?? 'WHATSAPP_ASESOR' },
       })),
+      findMany: jest.fn(async ({ where }: { where: { id?: unknown } }) =>
+        where.id
+          ? (over.turn ?? [])
+          : [
+              { senderType: 'CONTACT', content: 'hola', attachments: null },
+              { senderType: 'BOT', content: 'Buenas tardes', attachments: null },
+            ],
+      ),
     },
     property: {
       findMany: jest.fn(async ({ take }: { take?: number } = {}) =>
@@ -151,15 +165,21 @@ const makeWorld = (
     addEvent: jest.fn(async () => ({})),
     notifyOwnerOrAdmins: jest.fn(),
     notifyStageChange: jest.fn(async () => undefined),
+    pauseLead: jest.fn(async () => true),
   };
   const files = { getPublicUrl: jest.fn(async () => ({ url: '' })) };
+  const noteAi = {
+    summarize: jest.fn(async (..._: unknown[]) => over.aiSummary ?? null),
+  };
   const service = new AgentToolsService(
     prisma as never,
     files as never,
     recommendations as never,
     core as never,
+    undefined,
+    noteAi as never,
   );
-  return { service, state, prisma, recommendations, core };
+  return { service, state, prisma, recommendations, core, noteAi };
 };
 
 describe('AgentToolsService.saveLeadData', () => {
@@ -699,6 +719,36 @@ describe('AgentToolsService.handoff', () => {
     expect(res.nota_interna).toContain('El asistente sigue activo');
   });
 
+  it('quiere vender: deja al asistente en espera y la nota lo dice en la primera línea', async () => {
+    const { service, core } = makeWorld();
+    const res = await service.handoff(
+      { ...claims, mids: ['m1'] },
+      'vende un terreno en Bullcay, Gualaceo, 500 m²',
+      undefined,
+      true,
+      true,
+    );
+    expect(core.pauseLead).toHaveBeenCalledWith('lead-1', 'quiere_vender');
+    const [first, second] = res.nota_interna.split('\n');
+    expect(first).toContain('QUIERE VENDER');
+    expect(second).toContain('vende un terreno en Bullcay, Gualaceo, 500 m²');
+    expect(res.nota_interna).toContain('en espera');
+    expect(res.nota_interna).not.toContain('El asistente sigue activo');
+    expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith(
+      'user-1',
+      'Cliente quiere vender su propiedad',
+      expect.stringContaining('Bullcay'),
+      expect.anything(),
+      { push: true },
+    );
+  });
+
+  it('los demás traspasos no lo dejan en espera', async () => {
+    const { service, core } = makeWorld();
+    await service.handoff(claims, 'junta de agua', undefined, true);
+    expect(core.pauseLead).not.toHaveBeenCalled();
+  });
+
   it('con dato sensible no copia la respuesta', async () => {
     const { service } = makeWorld();
     const res = await service.handoff(claims, 'x', {
@@ -747,6 +797,85 @@ describe('AgentToolsService.handoff', () => {
     );
   });
 
+  describe('resumen e imágenes en la nota', () => {
+    const turn = { ...claims, mids: ['m1', 'm2'] };
+    const photo = {
+      content: '[image]',
+      attachments: [
+        {
+          type: 'image',
+          kind: 'captura',
+          description: 'Captura de un terreno en Bullcay.',
+        },
+      ],
+    };
+
+    it('lleva el resumen del agente, lo guarda en el historial y no llama a la IA', async () => {
+      const { service, core, noteAi } = makeWorld();
+      const res = await service.handoff(turn, 'quiere hablar con Bryan', undefined, false, false, 'Busca terreno en Paute y quiere negociar en persona.');
+      expect(res.nota_interna).toContain('Resumen: Busca terreno en Paute y quiere negociar en persona.');
+      expect(noteAi.summarize).not.toHaveBeenCalled();
+      expect(core.addEvent).toHaveBeenCalledWith('lead-1', 'traspaso', expect.objectContaining({ resumen: 'Busca terreno en Paute y quiere negociar en persona.' }), 'bot');
+      expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith('user-1', expect.any(String), expect.stringContaining('Busca terreno en Paute'), expect.anything(), { push: true });
+    });
+
+    it('sin resumen del agente lo redacta la IA; si tampoco puede, quedan el motivo y los mensajes', async () => {
+      const ok = makeWorld({ aiSummary: 'Quiere saber el precio.' });
+      expect((await ok.service.handoff(turn, 'x motivo')).nota_interna).toContain('Resumen: Quiere saber el precio.');
+      const down = makeWorld({ turn: [{ content: 'cuánto cuesta?' }] });
+      const note = (await down.service.handoff(turn, 'x motivo')).nota_interna;
+      expect(note).not.toContain('Resumen:');
+      expect(note).toContain('x motivo');
+      expect(note).toContain('«cuánto cuesta?»');
+    });
+
+    it('muestra todos los mensajes del turno, no solo el último', async () => {
+      const { service } = makeWorld({ turn: [{ content: 'llega vehículo?' }, { content: 'gracias' }] });
+      const { nota_interna } = await service.handoff(turn, 'dato que no consta');
+      expect(nota_interna).toContain('Mensajes del cliente: «llega vehículo?» · «gracias»');
+    });
+
+    it('imagen: describe qué es y dónde verla según la línea', async () => {
+      const asesor = await makeWorld({ turn: [photo, { content: 'sigue disponible?' }] }).service.handoff(turn, 'envió una imagen');
+      expect(asesor.nota_interna).toContain('🖼️ Imagen: Captura de un terreno en Bullcay.');
+      expect(asesor.nota_interna).toContain('WhatsApp del asesor');
+      expect(asesor.nota_interna).not.toContain('[image]');
+      const empresa = await makeWorld({ channel: 'WHATSAPP_EMPRESA', turn: [photo] }).service.handoff(turn, 'envió una imagen');
+      expect(empresa.nota_interna).toContain('Véala en este chat');
+    });
+
+    it('imagen que no se pudo describir: la nota igual avisa', async () => {
+      const { service } = makeWorld({ turn: [{ content: '[image]', attachments: [{ type: 'image' }] }] });
+      expect((await service.handoff(turn, 'x motivo')).nota_interna).toContain('no se pudo describir');
+    });
+
+    it('con imagen nunca queda sin respuesta: el cliente recibe un mensaje breve', async () => {
+      const { service, core } = makeWorld({ turn: [photo] });
+      const res = await service.handoff(turn, 'x motivo', undefined, true);
+      expect(res.sinRespuesta).toBe(false);
+      expect(res.nota_interna).not.toContain('PENDIENTE DE RESPONDER');
+      expect(core.addEvent).toHaveBeenCalledWith('lead-1', 'traspaso', expect.not.objectContaining({ sinRespuesta: true }), 'bot');
+    });
+
+    it('quien quiere vender y manda una foto sigue en espera, sin respuesta', async () => {
+      const { service } = makeWorld({ turn: [photo] });
+      const res = await service.handoff(turn, 'vende un terreno', undefined, true, true);
+      expect(res.sinRespuesta).toBe(true);
+      expect(res.nota_interna.split('\n')[0]).toContain('QUIERE VENDER');
+      expect(res.nota_interna).toContain('🖼️ Imagen');
+    });
+
+    it('una publicación nuestra identificada o un sticker no cuentan como imagen', async () => {
+      for (const attachments of [
+        [{ type: 'image' }, { type: 'publicacion', propertyId: 'p1' }],
+        [{ type: 'image', kind: 'sticker' }],
+      ]) {
+        const { service } = makeWorld({ turn: [{ content: 'hola', attachments }] });
+        expect(await service.turnHasImages(turn)).toBe(false);
+      }
+    });
+  });
+
   it('pide un número: sin aviso entregado no se comparte', async () => {
     const { service, prisma, core } = makeWorld();
     (prisma as any).configuration = { findFirst: jest.fn().mockResolvedValue({ phone: '0999999999' }) };
@@ -766,4 +895,50 @@ describe('AgentToolsService.handoff', () => {
       telefono: '0999999999',
     });
   });
+});
+
+describe('AgentToolsService.companyInfo', () => {
+  const faq = [
+    {
+      topic: 'otros',
+      question: '¿Cuál es la comisión?',
+      answer: 'Trabajamos con una comisión del 3% sobre el valor final de venta.',
+    },
+    {
+      topic: 'pagos',
+      question: '¿Hay opción de crédito hipotecario?',
+      answer: 'Podemos orientar para un crédito con la Cooperativa JEP.',
+    },
+  ];
+  const world = () => {
+    const { service, prisma } = makeWorld();
+    Object.assign(prisma, {
+      configuration: { findFirst: jest.fn(async () => null) },
+      companyFaq: {
+        findMany: jest.fn(
+          async ({ where }: { where: { topic?: string; isActive: boolean } }) => {
+            expect(where.isActive).toBe(true);
+            return faq.filter((f) => !where.topic || f.topic === where.topic);
+          },
+        ),
+      },
+    });
+    return new AgentToolsController(
+      service,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+    );
+  };
+
+  // El agente inventa el tema ("comisión", "venta"…) o elige otro: la respuesta nunca debe perderse por eso.
+  it.each(['comisión', 'pagos', 'otros', '', undefined])(
+    'con tema %p siempre entrega la comisión publicada',
+    async (tema) => {
+      const res = await world().company({ conversationToken: 't', tema });
+      expect(JSON.stringify(res.preguntas_frecuentes)).toContain('3%');
+    },
+  );
 });
