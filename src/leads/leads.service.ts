@@ -16,7 +16,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ClientsService } from '../clients/clients.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { N8nClientService } from '../integrations/n8n/n8n-client.service';
-import { CaptureCoreService } from '../lead-capture/capture-core.service';
+import {
+  CLOSED_STAGES,
+  CaptureCoreService,
+} from '../lead-capture/capture-core.service';
 import {
   ClientProfile,
   renderProfile,
@@ -124,7 +127,8 @@ export class LeadsService {
           ...LIST_INCLUDE,
           conversations: {
             where: { botPaused: true },
-            select: { id: true },
+            select: { assigneeName: true },
+            orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } },
             take: 1,
           },
         },
@@ -163,6 +167,11 @@ export class LeadsService {
           ...r,
           // Lo habitual es que la pausa esté en la conversación (un asesor respondió), no en el lead.
           botPaused: r.botPaused || conversations.length > 0,
+          // Quién lleva el chat: el asignado en Chatwoot o, si no hay, el asesor del lead.
+          advisorName:
+            conversations[0]?.assigneeName?.trim() ||
+            r.assignedUser?.firstName ||
+            null,
           displayName: this.displayName(r),
           lastMessage: msg
             ? {
@@ -477,6 +486,22 @@ export class LeadsService {
         actor,
       );
     }
+    const closing =
+      !!data.stage && CLOSED_STAGES.includes(data.stage as LeadStage);
+    if (closing && dto.botPaused === undefined) {
+      // La atención terminó: si el cliente vuelve a escribir abre otro lead y lo atiende el asistente.
+      data.botPaused = false;
+      await this.prisma.conversation.updateMany({
+        where: { leadId: id },
+        data: { botPaused: false },
+      });
+      await this.core.addEvent(
+        id,
+        'bot_reactivado',
+        { motivo: 'lead_cerrado' },
+        actor,
+      );
+    }
     if (dto.botPaused !== undefined) {
       if (dto.botPaused !== lead.botPaused) data.botPaused = dto.botPaused;
       if (!dto.botPaused) {
@@ -765,7 +790,7 @@ export class LeadsService {
     return '﻿' + [header.join(','), ...lines].join('\n');
   }
 
-  private displayName(r: {
+  displayName(r: {
     firstName: string | null;
     lastName: string | null;
     client?: { firstName: string; lastName: string } | null;

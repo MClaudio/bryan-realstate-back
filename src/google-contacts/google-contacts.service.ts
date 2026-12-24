@@ -23,6 +23,13 @@ export interface GoogleContactPayload {
 
 const PERSON_FIELDS = 'names,emailAddresses,phoneNumbers,biographies,birthdays,addresses,organizations,metadata';
 
+/** "Sin Nombre" solo si faltan los dos: si falta el apellido, se envía vacío (nunca "Bryan Nombre"). */
+const toGoogleName = (contact: GoogleContactPayload): { firstName: string; lastName: string } => {
+  const firstName = contact.firstName?.trim() ?? '';
+  const lastName = contact.lastName?.trim() ?? '';
+  return firstName || lastName ? { firstName, lastName } : { firstName: 'Sin', lastName: 'Nombre' };
+};
+
 /**
  * Operaciones sobre Google Contacts (People API). La autenticación
  * (OAuth, scopes, renovación de tokens) vive en GoogleAuthService.
@@ -124,8 +131,7 @@ export class GoogleContactsService {
   async createContact(contact: GoogleContactPayload): Promise<GoogleContactPayload> {
     const people = await this.getPeopleClient();
 
-    const firstName = contact.firstName?.trim() || 'Sin';
-    const lastName = contact.lastName?.trim() || 'Nombre';
+    const { firstName, lastName } = toGoogleName(contact);
     const email = normalizeEmail(contact.email);
     const rawPhone = contact.phone?.trim() ?? null;
     const phone = rawPhone
@@ -170,8 +176,7 @@ export class GoogleContactsService {
     );
 
     const etag = current.data.etag;
-    const firstName = contact.firstName?.trim() || 'Sin';
-    const lastName = contact.lastName?.trim() || 'Nombre';
+    const { firstName, lastName } = toGoogleName(contact);
     const email = normalizeEmail(contact.email);
     const rawPhone = contact.phone?.trim() ?? null;
     const phone = rawPhone
@@ -228,9 +233,13 @@ export class GoogleContactsService {
 
   private mapPerson(person: people_v1.Schema$Person): GoogleContactPayload {
     const firstName = person.names?.[0]?.givenName ?? null;
-    const lastName = person.names?.[0]?.familyName ?? null;
-    const fullName =
-      person.names?.[0]?.displayName ?? (`${firstName ?? ''} ${lastName ?? ''}`.trim() || null);
+    const familyName = person.names?.[0]?.familyName ?? null;
+    // Versiones anteriores guardaban en Google el apellido "Nombre" cuando faltaba: no debe volver a la BD.
+    const hasFakeLastName = !!firstName && firstName !== 'Sin' && familyName === 'Nombre';
+    const lastName = hasFakeLastName ? null : familyName;
+    const fullName = hasFakeLastName
+      ? firstName
+      : person.names?.[0]?.displayName ?? (`${firstName ?? ''} ${lastName ?? ''}`.trim() || null);
     const phones = (person.phoneNumbers ?? [])
       .map((item) => item.value?.trim())
       .filter((value): value is string => Boolean(value));

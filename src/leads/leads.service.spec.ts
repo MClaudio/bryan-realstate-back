@@ -194,6 +194,39 @@ describe('LeadsService.update', () => {
     );
   });
 
+  it.each([LeadStage.GANADO, LeadStage.PERDIDO])(
+    'cerrar el lead (%s) deja activo al asistente para cuando el cliente vuelva',
+    async (stage) => {
+      const { service, prisma, core } = makeService();
+      await service.update('lead-1', { stage }, 'admin-1');
+      expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+        where: { leadId: 'lead-1' },
+        data: { botPaused: false },
+      });
+      expect(prisma.lead.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ stage, botPaused: false }),
+        }),
+      );
+      expect(core.addEvent).toHaveBeenCalledWith(
+        'lead-1',
+        'bot_reactivado',
+        { motivo: 'lead_cerrado' },
+        'usuario:admin-1',
+      );
+    },
+  );
+
+  it('pasar a otra etapa abierta no reactiva al asistente', async () => {
+    const { service, prisma } = makeService();
+    await service.update(
+      'lead-1',
+      { stage: LeadStage.NEGOCIACION },
+      'admin-1',
+    );
+    expect(prisma.conversation.updateMany).not.toHaveBeenCalled();
+  });
+
   it('pausar solo pausa el lead y no toca las conversaciones', async () => {
     const { service, prisma } = makeService({ ...baseLead, botPaused: false });
     await service.update('lead-1', { botPaused: true }, 'admin-1');
@@ -472,7 +505,13 @@ describe('LeadsService: chats que lleva un asesor', () => {
       firstResponseAt: null,
       lastMessageAt: at('12:00'),
       client: null,
-      conversations: id === 'con-asesor' ? [{ id: 'c1' }] : [],
+      assignedUser: id === 'sin-nombre' ? null : { firstName: 'Bryan' },
+      conversations:
+        id === 'con-asesor'
+          ? [{ assigneeName: 'María' }]
+          : id === 'con-bot'
+            ? []
+            : [{ assigneeName: null }],
     });
     const prisma = {
       $queryRaw: jest.fn(async () => rows),
@@ -566,10 +605,16 @@ describe('LeadsService: chats que lleva un asesor', () => {
     });
   });
 
-  it('la lista marca "humano" también cuando la pausa está en la conversación', async () => {
+  it('la lista marca "asesor" también cuando la pausa está en la conversación', async () => {
     const { service } = makeQueue([], ['con-asesor', 'con-bot']);
     const { items } = await service.list({});
     expect(items.map((i) => i.botPaused)).toEqual([true, false]);
     expect(items[0]).not.toHaveProperty('conversations');
+  });
+
+  it('la lista dice qué asesor lleva el chat: el de Chatwoot o, si no hay, el del lead', async () => {
+    const { service } = makeQueue([], ['con-asesor', 'linea', 'sin-nombre']);
+    const { items } = await service.list({});
+    expect(items.map((i) => i.advisorName)).toEqual(['María', 'Bryan', null]);
   });
 });

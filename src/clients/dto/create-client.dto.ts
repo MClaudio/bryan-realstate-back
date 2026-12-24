@@ -7,9 +7,10 @@ export class CreateClientDto {
   @IsNotEmpty()
   firstName: string;
 
+  /** Opcional: hay clientes de los que solo se sabe el nombre. */
   @IsString()
-  @IsNotEmpty()
-  lastName: string;
+  @IsOptional()
+  lastName?: string;
 
   @IsEmail()
   @IsOptional()

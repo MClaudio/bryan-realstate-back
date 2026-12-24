@@ -23,6 +23,7 @@ import {
   agentLockKey,
   ClientFlowService,
 } from '../lead-capture/client-flow.service';
+import { CLOSED_STAGES } from '../lead-capture/capture-core.service';
 import { WhatsappLinesService } from '../lead-capture/whatsapp-lines.service';
 import { AgentToolsService } from './agent-tools.service';
 import { IncomingImagesService } from './incoming-images.service';
@@ -212,9 +213,24 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       take: HISTORY_SIZE,
       select: { detail: true },
     });
+    // Si la persona ya tuvo un lead y se cerró, lo que quedó sin responder entonces no se retoma en este.
+    const previousClosing = await this.prisma.leadEvent.findFirst({
+      where: {
+        type: 'etapa',
+        createdAt: { lte: lead.createdAt },
+        lead: {
+          identityId: lead.identityId,
+          id: { not: lead.id },
+          stage: { in: CLOSED_STAGES },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
     const { pending, waitingAdvisor } = splitPending(
       history,
       silencedMessageIds(handoffs),
+      previousClosing?.createdAt,
     );
     if (!pending.length) return null; // ya se respondió todo, o lo que queda le toca a un asesor
     // Después de saber que toca responder: si el asistente está pausado no se gasta IA en describirlas.

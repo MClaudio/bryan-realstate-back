@@ -3,8 +3,13 @@ import { AppointmentStatus, LeadStage, Prisma, UserType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { AppointmentGoogleSyncService } from '../google-calendar/appointment-google-sync.service';
-import { CaptureCoreService } from '../lead-capture/capture-core.service';
+import { CLOSED_STAGES, CaptureCoreService } from '../lead-capture/capture-core.service';
 import { AppointmentAdvisorNoticesService } from '../outreach/appointment-advisor-notices.service';
+import { LeadOutcomeService } from './lead-outcome.service';
+
+/** Sigue interesado, no sigue, o no vino y todavía no hay otra fecha. */
+export const APPOINTMENT_OUTCOMES = ['SI', 'NO', 'NO_VINO'] as const;
+export type AppointmentOutcome = (typeof APPOINTMENT_OUTCOMES)[number];
 
 const ACTIVE = [AppointmentStatus.AGENDADA, AppointmentStatus.CONFIRMADA];
 /** Etapas que una cita puede adelantar (no se retrocede un lead en negociación, ganado o perdido). */
@@ -64,6 +69,7 @@ export class AppointmentsService {
     private readonly core: CaptureCoreService,
     private readonly googleSync: AppointmentGoogleSyncService,
     private readonly advisorNotices: AppointmentAdvisorNoticesService,
+    private readonly leadOutcomes: LeadOutcomeService,
   ) {}
 
   list(q: { from?: string; to?: string; status?: AppointmentStatus; assignedUserId?: string }) {
@@ -258,6 +264,27 @@ export class AppointmentsService {
       calendarWarning,
       warning: moved ? this.nonWorkingWarning(startsAt, settings?.nonWorkingDays ?? []) : null,
     };
+  }
+
+  /**
+   * Resultado de una cita que ya empezó. El lead se mueve antes que la cita: así su asesor recibe un solo aviso
+   * (sin pasar por "Visita realizada") y, si algo falla, la cita sigue pendiente y se puede reintentar.
+   */
+  async resolve(id: string, result: AppointmentOutcome, note: string | null | undefined, userId: string) {
+    const appt = await this.prisma.appointment.findUnique({ where: { id }, include: { lead: true } });
+    if (!appt) throw new NotFoundException('Cita no encontrada');
+    if (!ACTIVE.includes(appt.status as (typeof ACTIVE)[number])) {
+      throw new ConflictException('Esta cita ya tiene un resultado. Actualiza la lista.');
+    }
+    if (appt.startsAt.getTime() > Date.now()) throw new BadRequestException('La cita todavía no ha empezado');
+    if (note?.trim() && result !== 'NO') throw new BadRequestException('El motivo solo se guarda si no sigue');
+
+    if (result === 'NO_VINO') return this.update(id, { status: AppointmentStatus.NO_ASISTIO }, userId);
+    if (appt.lead && !CLOSED_STAGES.includes(appt.lead.stage)) {
+      await this.leadOutcomes.assertCanResolve(userId, [appt.assignedUserId, appt.lead.assignedUserId]);
+      await this.leadOutcomes.decide(appt.lead.id, result, note, userId);
+    }
+    return this.update(id, { status: AppointmentStatus.REALIZADA }, userId);
   }
 
   /**

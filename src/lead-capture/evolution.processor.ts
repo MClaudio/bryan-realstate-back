@@ -162,8 +162,10 @@ export class EvolutionProcessor implements OnModuleInit {
     // Código de referencia (TK-/FB-/IG-…): une a quien comentó en redes con este chat.
     const linked =
       !data.fromMe && !isImport ? await this.core.linkByRefCode(identity, findRefCode(content), channel) : null;
-    const ensured = linked
-      ? { lead: linked, created: false }
+    const known =
+      linked ?? (data.fromMe && !isImport ? await this.core.farewellLead(conversation, identity.id, sentAt) : null);
+    const ensured = known
+      ? { lead: known, created: false }
       : await this.core.ensureLead({
           identity,
           source: channel,
@@ -175,10 +177,12 @@ export class EvolutionProcessor implements OnModuleInit {
 
     const leadUpdate: Prisma.LeadUpdateInput = { lastMessageAt: sentAt };
     if (data.fromMe && !lead.firstResponseAt) leadUpdate.firstResponseAt = sentAt;
-    if (!conversation.leadId) {
+    // El chat pasa al lead vigente: si el anterior se cerró (ganado o perdido), este es otro lead y el asistente retoma.
+    if (!conversation.leadId || (!isImport && conversation.leadId !== lead.id)) {
+      const resume = !data.fromMe && (await this.core.endsPauseOfClosedLead(conversation, lead.id));
       await this.prisma.conversation.update({
         where: { id: conversation.id },
-        data: { lead: { connect: { id: lead.id } } },
+        data: { lead: { connect: { id: lead.id } }, ...(resume ? { botPaused: false } : {}) },
       });
     }
     // El asesor escribió desde su celular: el humano tomó el control de esta conversación.

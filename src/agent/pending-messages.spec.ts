@@ -49,6 +49,13 @@ describe('mensajes por responder cuando el asistente dejó una pregunta a un ase
     expect(ids(splitPending(history, new Set()).pending)).toEqual(['q2']);
   });
 
+  it('lo que quedó sin responder en un lead ya cerrado no se retoma en el nuevo', () => {
+    const history = [m('vender', 'CONTACT'), m('comprar', 'CONTACT')];
+    expect(
+      ids(splitPending(history, new Set(), history[0].sentAt).pending),
+    ).toEqual(['comprar']);
+  });
+
   it('solo cuentan los traspasos sin respuesta y tolera eventos antiguos sin ids', () => {
     expect(
       silencedMessageIds([
