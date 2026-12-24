@@ -44,6 +44,34 @@ describe('EvolutionApiService', () => {
     global.fetch = realFetch;
   });
 
+  describe('mediaBase64', () => {
+    it('descarga el archivo de un mensaje recibido', async () => {
+      fetchMock.mockResolvedValue(
+        reply(201, { mimetype: 'image/jpeg', base64: 'YWJj' }),
+      );
+      const media = await configured().mediaBase64('asesor', 'ABC');
+      expect(media?.mime).toBe('image/jpeg');
+      expect(media?.bytes.toString()).toBe('abc');
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        'https://evo.test/chat/getBase64FromMediaMessage/asesor',
+      );
+      expect(JSON.parse(init.body)).toEqual({
+        message: { key: { id: 'ABC' } },
+        convertToMp4: false,
+      });
+    });
+
+    it('nunca lanza: null si no está, responde vacío o no contesta', async () => {
+      fetchMock.mockResolvedValueOnce(reply(400, { message: 'x' }));
+      expect(await configured().mediaBase64('asesor', 'A')).toBeNull();
+      fetchMock.mockResolvedValueOnce(reply(201, null));
+      expect(await configured().mediaBase64('asesor', 'A')).toBeNull();
+      fetchMock.mockRejectedValueOnce(new Error('timeout'));
+      expect(await configured().mediaBase64('asesor', 'A')).toBeNull();
+    });
+  });
+
   it('no está configurado si falta la URL o la clave', () => {
     expect(
       new EvolutionApiService(config({ EVOLUTION_API_URL: 'https://evo.test' }))

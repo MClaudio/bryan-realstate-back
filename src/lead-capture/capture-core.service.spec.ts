@@ -138,3 +138,22 @@ describe('CaptureCoreService.pauseConversation', () => {
     expect(prisma.leadEvent.create).not.toHaveBeenCalled();
   });
 });
+
+describe('CaptureCoreService.pauseLead', () => {
+  it.each([
+    [1, true, 1],
+    [0, false, 0],
+  ])('con %p leads sin pausar → %p, y deja %p evento(s)', async (count, paused, events) => {
+    const prisma = {
+      lead: { updateMany: jest.fn(async () => ({ count })) },
+      leadEvent: { create: jest.fn(async () => ({})) },
+    };
+    const core = new CaptureCoreService(prisma as never, {} as never);
+    await expect(core.pauseLead('l1', 'quiere_vender')).resolves.toBe(paused);
+    expect(prisma.lead.updateMany).toHaveBeenCalledWith({
+      where: { id: 'l1', botPaused: false },
+      data: { botPaused: true },
+    });
+    expect(prisma.leadEvent.create).toHaveBeenCalledTimes(events);
+  });
+});

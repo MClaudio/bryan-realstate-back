@@ -1,5 +1,10 @@
 import { registerAs } from '@nestjs/config';
 
+/** Tareas acotadas del backend: contactos, criterios, descripciones y avisos. */
+export const DEFAULT_TASK_MODEL = 'gpt-6-luna';
+/** Agente de clientes y auditor de sus respuestas. */
+export const DEFAULT_AGENT_MODEL = 'gpt-6.1-terra';
+
 /**
  * Configuración del modelo GPT usado por el backend.
  * Todos los valores se pueden sobreescribir desde variables de entorno.
@@ -41,6 +46,14 @@ export interface AiConfig {
     model: string | null;
     timeoutMs: number;
   };
+  /** Nota interna del traspaso: describe las imágenes del cliente y resume la conversación. */
+  handoffNote: {
+    enabled: boolean;
+    model: string;
+    /** Debe aceptar imágenes. */
+    visionModel: string;
+    timeoutMs: number;
+  };
 }
 
 const toNumber = (value: string | undefined, fallback: number): number => {
@@ -60,7 +73,7 @@ export default registerAs('ai', (): AiConfig => {
 
   return {
     apiKey,
-    model: process.env.OPENAI_MODEL?.trim() || 'gpt-4.1-mini',
+    model: process.env.OPENAI_MODEL?.trim() || DEFAULT_TASK_MODEL,
     temperature: toNumber(process.env.OPENAI_TEMPERATURE, 0),
     maxOutputTokens: toNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, 600),
     timeoutMs: toNumber(process.env.OPENAI_TIMEOUT_MS, 20_000),
@@ -99,7 +112,7 @@ export default registerAs('ai', (): AiConfig => {
       model:
         process.env.OPENAI_CRITERIA_MODEL?.trim() ||
         process.env.OPENAI_MODEL?.trim() ||
-        'gpt-4.1-mini',
+        DEFAULT_TASK_MODEL,
       temperature: toNumber(process.env.OPENAI_CRITERIA_TEMPERATURE, 0),
       maxOutputTokens: toNumber(
         process.env.OPENAI_CRITERIA_MAX_OUTPUT_TOKENS,
@@ -115,6 +128,15 @@ export default registerAs('ai', (): AiConfig => {
         toBoolean(process.env.AI_REPLY_AUDITOR_ENABLED, true),
       model: process.env.OPENAI_AUDITOR_MODEL?.trim() || null,
       timeoutMs: toNumber(process.env.AI_REPLY_AUDITOR_TIMEOUT_MS, 8_000),
+    },
+    handoffNote: {
+      // Sin IA la conversación pasa igual: la nota lleva el motivo y los mensajes del cliente.
+      enabled:
+        Boolean(apiKey) && toBoolean(process.env.AI_HANDOFF_NOTE_ENABLED, true),
+      model: process.env.OPENAI_MODEL?.trim() || DEFAULT_TASK_MODEL,
+      visionModel: process.env.OPENAI_VISION_MODEL?.trim() || DEFAULT_TASK_MODEL,
+      // n8n corta /handoff a los 20 s: el resumen debe caber con margen.
+      timeoutMs: toNumber(process.env.AI_HANDOFF_NOTE_TIMEOUT_MS, 8_000),
     },
   };
 });

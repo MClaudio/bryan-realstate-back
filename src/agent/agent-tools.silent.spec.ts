@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { AgentToolsController } from './agent-tools.controller';
-import { HandoffDto } from './dto/agent-tools.dto';
+import { validateSync } from 'class-validator';
+import { HandoffDto, ValidateReplyDto } from './dto/agent-tools.dto';
 import {
   DEFAULT_VISIT_HOURS,
   describeWeeklyHours,
@@ -11,7 +12,7 @@ jest.mock('uuid', () => ({ v4: () => 'id' }));
 
 const req = { conversation: { lid: 'lead-1', cid: 'conv-1' } } as never;
 
-const makeController = () => {
+const makeController = (hasImages = false) => {
   const store = new Map<string, string>();
   const redis = {
     get: jest.fn(async (k: string) => store.get(k) ?? null),
@@ -20,7 +21,20 @@ const makeController = () => {
     incr: jest.fn(async () => 1),
     expire: jest.fn(async () => 1),
   };
-  const tools = { handoff: jest.fn(async () => ({ ok: true })) };
+  const tools = {
+    // Con imagen, el servicio no deja al cliente sin respuesta (salvo que quiera vender).
+    handoff: jest.fn(
+      async (
+        _claims: unknown,
+        _reason: string,
+        _blocked: unknown,
+        silent: boolean,
+        seller: boolean,
+        _summary?: string,
+      ) => ({ ok: true, sinRespuesta: silent && (seller || !hasImages) }),
+    ),
+    turnHasImages: jest.fn(async () => hasImages),
+  };
   const audit = {
     audit: jest.fn(async () => ({
       status: 'OK',
@@ -57,6 +71,8 @@ describe('traspaso sin respuesta al cliente', () => {
       'oferta concreta: 70.000',
       undefined,
       true,
+      false,
+      undefined,
     );
     const res = await controller.validate(req, { reply: 'texto' } as never);
     expect(res).toMatchObject({ messages: [], escalate: false });
@@ -66,11 +82,78 @@ describe('traspaso sin respuesta al cliente', () => {
     expect(next.messages).toEqual(['hola']);
   });
 
+  it('quiere vender: no envía nada y avisa que quede en espera', async () => {
+    const { controller, tools } = makeController();
+    await controller.handoff(req, {
+      motivo: 'vende un terreno en Bullcay',
+      sinRespuesta: true,
+      quiereVender: true,
+    } as never);
+    expect(tools.handoff).toHaveBeenCalledWith(
+      expect.anything(),
+      'vende un terreno en Bullcay',
+      undefined,
+      true,
+      true,
+      undefined,
+    );
+    const res = await controller.validate(req, { reply: 'texto' } as never);
+    expect(res).toMatchObject({ messages: [], escalate: false });
+  });
+
   it('un traspaso normal sí envía la respuesta', async () => {
     const { controller } = makeController();
     await controller.handoff(req, { motivo: 'queja' } as never);
     const res = await controller.validate(req, { reply: 'hola' } as never);
     expect(res.messages).toEqual(['hola']);
+  });
+
+  it('acepta la respuesta vacía que manda el agente al dejar la consulta pendiente', () => {
+    const dto = plainToInstance(ValidateReplyDto, {
+      conversationToken: 'x'.repeat(30),
+      reply: '',
+    });
+    expect(validateSync(dto)).toEqual([]);
+  });
+
+  it('acepta el resumen del agente y lo pasa a la nota', async () => {
+    const dto = plainToInstance(HandoffDto, {
+      conversationToken: 'x'.repeat(30),
+      motivo: 'queja',
+      resumen: 'Reclama por una visita.',
+    });
+    expect(validateSync(dto, { whitelist: true, forbidNonWhitelisted: true })).toEqual([]);
+    const { controller, tools } = makeController();
+    await controller.handoff(req, dto);
+    expect(tools.handoff.mock.calls[0][5]).toBe('Reclama por una visita.');
+  });
+
+  it('un resumen demasiado largo se recorta: no debe impedir el traspaso', () => {
+    const dto = plainToInstance(HandoffDto, {
+      conversationToken: 'x'.repeat(30),
+      motivo: 'm'.repeat(900),
+      resumen: 'r'.repeat(5000),
+    });
+    expect(validateSync(dto)).toEqual([]);
+    expect(dto.resumen).toHaveLength(600);
+  });
+
+  it('imagen y respuesta vacía: el cliente recibe un mensaje breve', async () => {
+    const { controller, audit } = makeController(true);
+    await controller.handoff(req, { motivo: 'x', sinRespuesta: true } as never);
+    const res = await controller.validate(req, { reply: ' ' } as never);
+    expect(res.messages).toEqual([
+      'Con gusto, permítame revisarlo y en breve le escribimos.',
+    ]);
+    expect(res.escalate).toBe(false);
+    expect(audit.audit).not.toHaveBeenCalled();
+  });
+
+  it('respuesta vacía sin motivo: pasa a una persona', async () => {
+    const { controller, audit } = makeController();
+    const res = await controller.validate(req, { reply: '' } as never);
+    expect(res).toMatchObject({ messages: [], escalate: true });
+    expect(audit.audit).not.toHaveBeenCalled();
   });
 
   it.each([

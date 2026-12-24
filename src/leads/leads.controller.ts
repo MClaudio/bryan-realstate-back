@@ -89,7 +89,7 @@ export class LeadsController {
     return this.leads.convert(id, dto, req.user.userId);
   }
 
-  /** Elimina el lead y su historial de eventos. Las conversaciones y los mensajes se conservan sin lead. */
+  /** Elimina el lead con sus conversaciones y mensajes, aquí y en Chatwoot. Si Chatwoot falla, no se borra nada. */
   @Delete(':id')
   @RequirePermission('leads', 'delete')
   remove(@Req() req: AuthReq, @Param('id', new ParseUUIDPipe()) id: string) {

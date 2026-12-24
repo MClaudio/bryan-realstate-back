@@ -53,7 +53,8 @@ export interface AddMessageInput {
 export type PauseReason =
   | 'asesor_chatwoot'
   | 'asesor_whatsapp'
-  | 'etiqueta_humano';
+  | 'etiqueta_humano'
+  | 'quiere_vender';
 
 /** Operaciones comunes de captación: persona, lead, conversación y mensajes (todas idempotentes). */
 @Injectable()
@@ -217,6 +218,20 @@ export class CaptureCoreService {
     if (!count) return false;
     if (leadId)
       await this.addEvent(leadId, 'bot_pausado', { motivo }, 'sistema');
+    return true;
+  }
+
+  /**
+   * Pausa al asistente en todo el lead, como "Pausar asistente". A diferencia de la pausa de una conversación, no la
+   * quita un cambio de estado en Chatwoot (el traspaso abre la conversación) antes de que responda un asesor.
+   */
+  async pauseLead(leadId: string, motivo: PauseReason): Promise<boolean> {
+    const { count } = await this.prisma.lead.updateMany({
+      where: { id: leadId, botPaused: false },
+      data: { botPaused: true },
+    });
+    if (!count) return false;
+    await this.addEvent(leadId, 'bot_pausado', { motivo }, 'sistema');
     return true;
   }
 

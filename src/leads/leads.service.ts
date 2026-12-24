@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Injectable,
   Logger,
@@ -9,10 +10,12 @@ import {
   LeadStage,
   NotificationActionType,
   Prisma,
+  WhatsappLineCode,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClientsService } from '../clients/clients.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { N8nClientService } from '../integrations/n8n/n8n-client.service';
 import { CaptureCoreService } from '../lead-capture/capture-core.service';
 import {
   ClientProfile,
@@ -33,6 +36,7 @@ const OPEN_STAGES: LeadStage[] = [
 ];
 const UNATTENDED_MS = 2 * 3600_000;
 const ANSWERED_LIMIT = 100;
+const CHATWOOT_DELETE_TIMEOUT_MS = 30_000;
 
 const LIST_INCLUDE = {
   identity: {
@@ -56,6 +60,7 @@ export class LeadsService {
     private readonly clients: ClientsService,
     private readonly notifications: NotificationsService,
     private readonly core: CaptureCoreService,
+    private readonly n8n: N8nClientService,
   ) {}
 
   private where(q: ListLeadsQuery): Prisma.LeadWhereInput {
@@ -218,6 +223,7 @@ export class LeadsService {
     const toItem = ({ lead, row, waitingSince }: (typeof all)[number]) => {
       const detail = handoffs.find((h) => h.leadId === lead.id)?.detail as {
         motivo?: string;
+        resumen?: string;
         pregunta?: string | null;
       } | null;
       return {
@@ -235,6 +241,7 @@ export class LeadsService {
         handoff: detail
           ? {
               reason: detail.motivo ?? null,
+              summary: detail.resumen ?? null,
               question: detail.pregunta ?? null,
             }
           : null,
@@ -594,29 +601,113 @@ export class LeadsService {
   }
 
   /**
-   * Elimina el lead. Sus eventos se borran en cascada; conversaciones, mensajes, comentarios, citas y avisos
-   * se conservan sin lead (la base los desvincula). Se quitan también las notificaciones que enlazan al lead,
-   * para no dejar enlaces rotos. Si la persona vuelve a escribir, se crea un lead nuevo.
+   * Elimina el lead con todo su historial: conversaciones y mensajes (aquí y en Chatwoot), auditorías de las
+   * respuestas del asistente, eventos y notificaciones. El asistente toma su contexto de los mensajes guardados,
+   * así que si la persona vuelve a escribir empieza de cero. Se conservan citas, comentarios públicos, avisos y
+   * el cliente vinculado.
+   *
+   * Chatwoot va primero: si falla, no se borra nada y se puede reintentar (lo ya borrado allí cuenta como hecho).
+   * Al revés, se perderían los ids y la conversación quedaría en Chatwoot sin forma de encontrarla.
    */
   async remove(id: string, userId: string) {
     const lead = await this.prisma.lead.findUnique({
       where: { id },
-      select: { id: true, refCode: true },
+      select: {
+        id: true,
+        refCode: true,
+        identity: {
+          select: { kind: true, externalId: true, chatwootContactId: true },
+        },
+        conversations: {
+          select: {
+            id: true,
+            lineCode: true,
+            externalThreadId: true,
+            chatwootConversationId: true,
+            chatwootInboxId: true,
+          },
+        },
+      },
     });
     if (!lead) throw new NotFoundException('Lead no encontrado');
+    const chatwootPending = await this.removeFromChatwoot(lead);
     await this.prisma.$transaction([
       this.prisma.notification.deleteMany({
         where: { entityType: 'lead', entityId: id },
       }),
-      // La conversación sobrevive al lead: sin esto, si la persona vuelve a escribir, su lead nuevo nace pausado.
-      this.prisma.conversation.updateMany({
-        where: { leadId: id },
-        data: { botPaused: false },
+      this.prisma.aiReplyAudit.deleteMany({
+        where: {
+          OR: [
+            { leadId: id },
+            { conversationId: { in: lead.conversations.map((c) => c.id) } },
+          ],
+        },
       }),
+      // Los mensajes se borran en cascada con su conversación.
+      this.prisma.conversation.deleteMany({ where: { leadId: id } }),
       this.prisma.lead.delete({ where: { id } }),
     ]);
-    this.logger.log(`Lead ${lead.refCode} eliminado por usuario:${userId}`);
-    return { deleted: true, id };
+    this.logger.log(
+      `Lead ${lead.refCode} eliminado con su historial por usuario:${userId}`,
+    );
+    return { deleted: true, id, chatwootPending };
+  }
+
+  /**
+   * Borra en Chatwoot las conversaciones del lead (BRE-38: la clave de Chatwoot vive en n8n).
+   * Devuelve true si quedaron sin borrar porque la integración está apagada; si falla, lanza un error.
+   */
+  private async removeFromChatwoot(lead: {
+    refCode: string;
+    identity: {
+      kind: IdentityKind;
+      externalId: string;
+      chatwootContactId: number | null;
+    };
+    conversations: {
+      lineCode: WhatsappLineCode | null;
+      externalThreadId: string;
+      chatwootConversationId: number | null;
+      chatwootInboxId: number | null;
+    }[];
+  }): Promise<boolean> {
+    const linked = lead.conversations.filter((c) => c.chatwootConversationId);
+    if (!linked.length) return false;
+    if (!this.n8n.enabled) return true;
+
+    // Líneas de Evolution: aquí hay una sola conversación por teléfono, pero el espejo abre otra en Chatwoot cada vez
+    // que se resuelve la anterior y solo se guarda la última. n8n busca las demás del contacto en esa bandeja.
+    const mirrorInboxIds = linked
+      .filter(
+        (c) =>
+          c.chatwootInboxId &&
+          (c.lineCode === WhatsappLineCode.ASESOR ||
+            c.lineCode === WhatsappLineCode.ADMIN) &&
+          lead.identity.kind === IdentityKind.PHONE &&
+          c.externalThreadId.endsWith(`:${lead.identity.externalId}`),
+      )
+      .map((c) => c.chatwootInboxId);
+    const result = await this.n8n.call<{
+      ok?: boolean;
+      failed?: { id: number; status: number }[];
+    }>(
+      'bre-38-eliminar-conversacion',
+      {
+        conversationIds: linked.map((c) => c.chatwootConversationId),
+        contactId: lead.identity.chatwootContactId,
+        mirrorInboxIds,
+      },
+      CHATWOOT_DELETE_TIMEOUT_MS,
+    );
+    if (!result.ok || !result.data?.ok) {
+      this.logger.warn(
+        `Lead ${lead.refCode} no eliminado: Chatwoot no borró sus conversaciones (${JSON.stringify(result.data?.failed ?? result.error ?? result.status)})`,
+      );
+      throw new BadGatewayException(
+        'No se pudo borrar la conversación en Chatwoot, así que el lead no se eliminó. Inténtelo de nuevo; si sigue fallando, revise en n8n el flujo BRE-38.',
+      );
+    }
+    return false;
   }
 
   async exportCsv(q: ListLeadsQuery): Promise<string> {

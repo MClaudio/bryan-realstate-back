@@ -1200,7 +1200,7 @@ model AiReplyAudit {
 model LeadCaptureSettings {
   id                  String     @id @default(uuid()) @db.Uuid
   botEnabled          Boolean    @default(true) @map("bot_enabled")
-  aiModel             String     @default("gpt-5.4-mini") @map("ai_model")
+  aiModel             String     @default("gpt-6.1-terra") @map("ai_model")
   companyWaNumber     String?    @map("company_wa_number")
   adminNotifyPhone    String?    @map("admin_notify_phone")
   visitHours          Json?      @map("visit_hours")
