@@ -28,16 +28,8 @@ import {
 import type { CreateClientDto } from '../clients/dto/create-client.dto';
 import { ConvertLeadDto, ListLeadsQuery, UpdateLeadDto } from './dto/leads.dto';
 import { humanQueueRows, humanQueueState } from './human-queue';
+import { LeadAttention, leadsNeedingAttention } from './lead-attention';
 
-const OPEN_STAGES: LeadStage[] = [
-  LeadStage.NUEVO,
-  LeadStage.CONTACTADO,
-  LeadStage.INTERESADO,
-  LeadStage.CITA_AGENDADA,
-  LeadStage.VISITA_REALIZADA,
-  LeadStage.NEGOCIACION,
-];
-const UNATTENDED_MS = 2 * 3600_000;
 const ANSWERED_LIMIT = 100;
 const CHATWOOT_DELETE_TIMEOUT_MS = 30_000;
 
@@ -66,7 +58,11 @@ export class LeadsService {
     private readonly n8n: N8nClientService,
   ) {}
 
-  private where(q: ListLeadsQuery): Prisma.LeadWhereInput {
+  /** `attention`: hace falta solo si el filtro "Sin atender" está puesto. */
+  private where(
+    q: ListLeadsQuery,
+    attention?: Map<string, LeadAttention>,
+  ): Prisma.LeadWhereInput {
     const text = q.q?.trim();
     const digits = text?.replace(/\D/g, '');
     return {
@@ -87,11 +83,7 @@ export class LeadsService {
           }
         : {}),
       ...(q.unattended === 'true'
-        ? {
-            stage: { in: OPEN_STAGES },
-            firstResponseAt: null,
-            firstContactAt: { lte: new Date(Date.now() - UNATTENDED_MS) },
-          }
+        ? { id: { in: [...(attention?.keys() ?? [])] } }
         : {}),
       ...(text
         ? {
@@ -118,7 +110,8 @@ export class LeadsService {
   async list(q: ListLeadsQuery) {
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 50;
-    const where = this.where(q);
+    const attention = await leadsNeedingAttention(this.prisma);
+    const where = this.where(q, attention);
     const [total, rows] = await Promise.all([
       this.prisma.lead.count({ where }),
       this.prisma.lead.findMany({
@@ -154,7 +147,6 @@ export class LeadsService {
           },
         })
       : [];
-    const now = Date.now();
     return {
       total,
       page,
@@ -180,10 +172,8 @@ export class LeadsService {
                 sentAt: msg.sentAt,
               }
             : null,
-          unattended:
-            OPEN_STAGES.includes(r.stage) &&
-            !r.firstResponseAt &&
-            now - +r.firstContactAt > UNATTENDED_MS,
+          attention: attention.get(r.id) ?? null,
+          unattended: attention.has(r.id),
         };
       }),
     };
@@ -200,12 +190,18 @@ export class LeadsService {
         { row, ...humanQueueState(row) },
       ]),
     );
-    const [leads, chatwootBase] = await Promise.all([
+    const [leads, chatwootBase, attention] = await Promise.all([
       this.prisma.lead.findMany({
-        where: { AND: [this.where(q), { id: { in: [...states.keys()] } }] },
+        where: {
+          AND: [
+            this.where({ ...q, unattended: undefined }),
+            { id: { in: [...states.keys()] } },
+          ],
+        },
         include: LIST_INCLUDE,
       }),
       this.chatwootBase(),
+      leadsNeedingAttention(this.prisma),
     ]);
     const all = leads
       .map((lead) => ({ lead, ...states.get(lead.id)! }))
@@ -245,6 +241,7 @@ export class LeadsService {
         channel: row.channel ?? lead.source,
         botPaused: row.paused,
         waitingSince,
+        attention: attention.get(lead.id) ?? null,
         clientMessage: row.clientMessage,
         lastClientAt: row.lastClientAt,
         handoff: detail
@@ -260,6 +257,10 @@ export class LeadsService {
     return {
       pendingCount: pending.length,
       answeredCount: answered.length,
+      /** Chats del equipo que llevan más de 2 horas quietos, contestados o no. */
+      attentionCount: [...pending, ...answered].filter((x) =>
+        attention.has(x.lead.id),
+      ).length,
       pending: pending.map(toItem),
       answered: answered.slice(0, ANSWERED_LIMIT).map(toItem),
     };
@@ -737,7 +738,12 @@ export class LeadsService {
 
   async exportCsv(q: ListLeadsQuery): Promise<string> {
     const rows = await this.prisma.lead.findMany({
-      where: this.where(q),
+      where: this.where(
+        q,
+        q.unattended === 'true'
+          ? await leadsNeedingAttention(this.prisma)
+          : undefined,
+      ),
       include: LIST_INCLUDE,
       orderBy: { firstContactAt: 'desc' },
       take: 10_000,

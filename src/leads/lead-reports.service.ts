@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { CommentStatus, LeadStage, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { leadsNeedingAttention } from './lead-attention';
 
-const OPEN: LeadStage[] = [LeadStage.NUEVO, LeadStage.CONTACTADO, LeadStage.INTERESADO, LeadStage.CITA_AGENDADA, LeadStage.VISITA_REALIZADA, LeadStage.NEGOCIACION];
 const REACHED_VISIT: LeadStage[] = [LeadStage.CITA_AGENDADA, LeadStage.VISITA_REALIZADA, LeadStage.NEGOCIACION, LeadStage.GANADO];
 const REPLIED: CommentStatus[] = [CommentStatus.DM_SENT, CommentStatus.REPLIED];
 
@@ -42,9 +42,7 @@ export class LeadReportsService {
           FROM leads
           WHERE first_response_at IS NOT NULL AND first_contact_at BETWEEN ${from} AND ${to}
           GROUP BY 1`,
-        this.prisma.lead.count({
-          where: { stage: { in: OPEN }, firstResponseAt: null, firstContactAt: { lte: new Date(Date.now() - 2 * 3600_000) } },
-        }),
+        leadsNeedingAttention(this.prisma).then((leads) => leads.size),
         this.prisma.lead.groupBy({ by: ['assignedUserId', 'stage'], where: inRange, _count: { _all: true } }),
         this.prisma.lead.count({ where: inRange }),
       ]);
