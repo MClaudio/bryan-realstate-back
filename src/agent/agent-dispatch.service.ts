@@ -41,7 +41,7 @@ import {
   silencedMessageIds,
   splitPending,
 } from './pending-messages';
-import { whenLabel } from '../outreach/outreach-rules';
+import { spokenWhen } from './spoken-when';
 import { sharedPostNote } from '../lead-capture/shared-post.service';
 import { imagesOf, messageTextForAgent } from '../lead-capture/message-images';
 import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
@@ -328,7 +328,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           : null,
       upcomingAppointment: upcoming
         ? {
-            when: whenLabel(upcoming.startsAt, now),
+            when: spokenWhen(upcoming.startsAt, now),
             startsAt: upcoming.startsAt,
             propertyCode: upcoming.property?.code ?? null,
             confirmed: upcoming.status === AppointmentStatus.CONFIRMADA,
