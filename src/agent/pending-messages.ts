@@ -32,11 +32,13 @@ export const silencedMessageIds = (
  * - Por responder: los posteriores al último mensaje enviado, sin los que ya se dejaron pendientes. El asistente
  *   sigue activo después de avisar; si se le volvieran a presentar, callaría también ante las preguntas nuevas.
  * - Esperan a un asesor: los pendientes, hasta que un asesor escriba después.
+ * - Lo que escribió antes de `since` (cuando se cerró su lead anterior) ya no se responde: era de otra atención.
  * `history` va del más antiguo al más reciente.
  */
 export const splitPending = <T extends Msg>(
   history: T[],
   silenced: Set<string>,
+  since?: Date | null,
 ): { pending: T[]; waitingAdvisor: Set<string> } => {
   const last = (test: (m: T) => boolean) => [...history].reverse().find(test);
   const lastOut = last((m) => m.direction === MessageDirection.OUT);
@@ -46,6 +48,7 @@ export const splitPending = <T extends Msg>(
       (m) =>
         m.direction === MessageDirection.IN &&
         !silenced.has(m.id) &&
+        (!since || m.sentAt > since) &&
         (!lastOut || m.sentAt > lastOut.sentAt),
     ),
     waitingAdvisor: new Set(

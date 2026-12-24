@@ -3,6 +3,7 @@ import { AppointmentStatus } from '@prisma/client';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsISO8601,
   IsOptional,
@@ -17,7 +18,7 @@ import {
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../profiles/permissions.guard';
 import { RequirePermission } from '../profiles/require-permission.decorator';
-import { AppointmentsService } from './appointments.service';
+import { APPOINTMENT_OUTCOMES, AppointmentsService, type AppointmentOutcome } from './appointments.service';
 
 class ListAppointmentsQuery {
   @IsOptional() @IsISO8601() from?: string;
@@ -46,6 +47,12 @@ class UpdateAppointmentDto {
   @IsOptional() @IsISO8601() startsAt?: string;
   @IsOptional() @IsInt() @Min(10) @Max(600) durationMin?: number;
   @IsOptional() @IsBoolean() force?: boolean;
+}
+
+class AppointmentOutcomeDto {
+  @IsIn(APPOINTMENT_OUTCOMES) result!: AppointmentOutcome;
+  /** Motivo, solo si el cliente no sigue. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(300) note?: string | null;
 }
 
 type AuthedRequest = { user: { userId: string } };
@@ -83,6 +90,13 @@ export class AppointmentsController {
   @RequirePermission('appointments', 'edit')
   update(@Req() req: AuthedRequest, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateAppointmentDto) {
     return this.appointments.update(id, dto, req.user.userId);
+  }
+
+  /** "¿Cómo fue la cita?": marca la cita y mueve su lead en un solo paso. */
+  @Post(':id/outcome')
+  @RequirePermission('appointments', 'edit')
+  resolve(@Req() req: AuthedRequest, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: AppointmentOutcomeDto) {
+    return this.appointments.resolve(id, dto.result, dto.note, req.user.userId);
   }
 
   @Delete(':id')

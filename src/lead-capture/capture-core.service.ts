@@ -20,7 +20,7 @@ import { phoneTail } from './utils/phone';
 import { generateRefCode } from './utils/ref-code';
 
 /** Etapas que cierran un lead: si la persona vuelve a escribir, se abre uno nuevo. */
-const CLOSED_STAGES: LeadStage[] = [LeadStage.GANADO, LeadStage.PERDIDO];
+export const CLOSED_STAGES: LeadStage[] = [LeadStage.GANADO, LeadStage.PERDIDO];
 
 export interface UpsertIdentityInput {
   kind: IdentityKind;
@@ -55,6 +55,9 @@ export type PauseReason =
   | 'asesor_whatsapp'
   | 'etiqueta_humano'
   | 'quiere_vender';
+
+/** Tras cerrar un lead, lo que el equipo escriba en este plazo es la despedida: no abre otro lead. */
+const FAREWELL_MS = 24 * 3600_000;
 
 /** Operaciones comunes de captación: persona, lead, conversación y mensajes (todas idempotentes). */
 @Injectable()
@@ -189,6 +192,53 @@ export class CaptureCoreService {
     });
     await this.addEvent(open.id, 'enlace_ref', { ref: refCode, leadOrigen: refLead.id, canal: channel }, 'sistema');
     return null;
+  }
+
+  /**
+   * Lead ya cerrado (GANADO/PERDIDO) al que pertenece un mensaje del equipo escrito al despedirse ("gracias por su
+   * compra"). Sin esto, la despedida abriría un lead nuevo y dejaría callado al asistente cuando el cliente vuelva.
+   * null si no está cerrado, si pasó el plazo o si la persona ya tiene otro lead abierto.
+   */
+  async farewellLead(conversation: { leadId: string | null }, identityId: string, sentAt: Date): Promise<Lead | null> {
+    if (!conversation.leadId) return null;
+    const lead = await this.prisma.lead.findUnique({ where: { id: conversation.leadId } });
+    if (!lead || !CLOSED_STAGES.includes(lead.stage)) return null;
+    const closedAt = await this.closedAt(lead.id);
+    if (!closedAt || sentAt.getTime() > closedAt.getTime() + FAREWELL_MS) return null;
+    return (await this.findOpenLead(identityId)) ? null : lead;
+  }
+
+  /**
+   * El cliente vuelve a escribir y el chat venía de un lead cerrado: ¿se quita la pausa de esa atención anterior?
+   * Sí, salvo que un asesor haya retomado el chat por su cuenta después de la despedida.
+   */
+  async endsPauseOfClosedLead(
+    conversation: { id: string; leadId: string | null; botPaused: boolean },
+    leadId: string,
+  ): Promise<boolean> {
+    if (!conversation.botPaused || !conversation.leadId || conversation.leadId === leadId) return false;
+    const previous = await this.prisma.lead.findUnique({ where: { id: conversation.leadId }, select: { stage: true } });
+    if (!previous || !CLOSED_STAGES.includes(previous.stage)) return false;
+    const closedAt = await this.closedAt(conversation.leadId);
+    if (!closedAt) return true;
+    const resumed = await this.prisma.message.count({
+      where: {
+        conversationId: conversation.id,
+        senderType: MessageSender.AGENT,
+        sentAt: { gt: new Date(closedAt.getTime() + FAREWELL_MS) },
+      },
+    });
+    return resumed === 0;
+  }
+
+  /** Último cambio de etapa: en un lead cerrado, cuándo se cerró. */
+  private async closedAt(leadId: string): Promise<Date | null> {
+    const event = await this.prisma.leadEvent.findFirst({
+      where: { leadId, type: 'etapa' },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    return event?.createdAt ?? null;
   }
 
   addEvent(leadId: string, type: string, detail: unknown, actor: string) {
