@@ -9,8 +9,10 @@ import {
   AlertsPreference,
   AppointmentStatus,
   IdentityKind,
+  LeadChannel,
   LeadStage,
   MessageDirection,
+  MessageSender,
   Prisma,
   PropertyStatus,
   PropertyType,
@@ -39,6 +41,15 @@ import { placeTokens, searchByPlace } from './place-search';
 import { TYPE_LABEL } from './property-labels';
 import { AppointmentAdvisorNoticesService } from '../outreach/appointment-advisor-notices.service';
 import { toE164 } from '../lead-capture/utils/phone';
+import {
+  captionOf,
+  imagesOf,
+  messageTextForAgent,
+} from '../lead-capture/message-images';
+import {
+  HandoffNoteAiService,
+  TranscriptLine,
+} from '../ai/handoff-note-ai.service';
 
 const PUBLIC_PROPERTY_SELECT = {
   id: true,
@@ -105,6 +116,8 @@ const toUnavailable = (
 });
 
 const MAX_RESULTS = 5;
+/** Mensajes recientes con los que se redacta el resumen del traspaso. */
+const SUMMARY_MESSAGES = 14;
 
 export interface PropertySearchResult {
   total: number;
@@ -163,6 +176,8 @@ export class AgentToolsService {
     /** Opcional: en pruebas unitarias no se inyecta. */
     @Optional()
     private readonly advisorNotices?: AppointmentAdvisorNoticesService,
+    @Optional()
+    private readonly noteAi?: HandoffNoteAiService,
   ) {}
 
   // ── Propiedades (solo lectura, solo ofertables, solo campos públicos) ──────────────────────
@@ -443,7 +458,11 @@ export class AgentToolsService {
 
   // ── Empresa (Configuration + company_faq; nada más) ─────────────────────────────────────
 
-  async companyInfo(topic?: string) {
+  /**
+   * Siempre devuelve TODA la información activa, sin filtrar por tema: el agente no sabe en qué tema se guardó cada
+   * respuesta (pedía "comisión" y recibía una lista vacía, así que decía que lo confirmaba un asesor).
+   */
+  async companyInfo() {
     const [config, faq, settings] = await Promise.all([
       this.prisma.configuration.findFirst({
         select: {
@@ -456,7 +475,7 @@ export class AgentToolsService {
         },
       }),
       this.prisma.companyFaq.findMany({
-        where: { isActive: true, ...(topic ? { topic } : {}) },
+        where: { isActive: true },
         orderBy: [{ topic: 'asc' }, { sortOrder: 'asc' }],
         select: { topic: true, question: true, answer: true },
       }),
@@ -919,7 +938,8 @@ export class AgentToolsService {
    * Avisa a un asesor para que continúe. NO pausa al asistente: sigue atendiendo hasta que el asesor responda en
    * el chat o alguien lo pause. `blocked` viene cuando el traspaso lo causó una respuesta bloqueada por el
    * auditor: la nota interna y el aviso llevan el motivo real (y lo que el asistente quería responder, salvo que
-   * tuviera datos sensibles).
+   * tuviera datos sensibles). La nota dice siempre qué quiere el cliente: con el resumen del agente o, si no lo
+   * dio, con uno redactado aquí.
    */
   async handoff(
     claims: ConversationClaims,
@@ -927,15 +947,35 @@ export class AgentToolsService {
     blocked?: { reason?: string | null; reply?: string | null },
     /** Sin respuesta al cliente: el asesor recibe la pregunta exacta como pendiente. */
     silent = false,
+    /** Quiere vender su propiedad: lo atiende una persona y el asistente queda en espera. */
+    seller = false,
+    summary?: string | null,
   ) {
     const lead = await this.loadLead(claims);
-    const context = await this.lastClientMessage(claims);
+    const [last, turn] = await Promise.all([
+      this.lastClientMessage(claims),
+      this.turnMessages(claims),
+    ]);
+    const images = turn.flatMap((m) => imagesOf(m.attachments));
+    // Quien envía una imagen siempre recibe un mensaje breve; quien quiere vender espera a la persona.
+    if (images.length && !seller) silent = false;
+    const said = turn.length
+      ? turn.map((m) => captionOf(m.content)).filter(Boolean)
+      : [last.text].filter(Boolean);
+    const context = {
+      channel: last.channel,
+      text: said.join(' · ').slice(0, 500),
+    };
     if (blocked?.reason) reason = 'el asistente no pudo enviar su respuesta';
+    const resumen =
+      summary?.trim() || (await this.summarizeConversation(claims, reason));
     await this.core.addEvent(
       lead.id,
       'traspaso',
       {
         motivo: reason,
+        ...(resumen ? { resumen } : {}),
+        ...(images.length ? { imagen: true } : {}),
         ...(silent
           ? {
               sinRespuesta: true,
@@ -948,6 +988,7 @@ export class AgentToolsService {
       },
       'bot',
     );
+    if (seller) await this.core.pauseLead(lead.id, 'quiere_vender');
 
     const prefs = (lead.client?.contactPreferences ??
       lead.contactPreferences) as ContactPreferences | null;
@@ -964,10 +1005,20 @@ export class AgentToolsService {
       ? renderProfile(lead.profile as ClientProfile)
       : 'Sin intereses captados.';
     const note = [
+      seller ? '🏷️ QUIERE VENDER SU PROPIEDAD' : null,
+      seller ? `Detalle: ${reason}` : null,
       warning,
       silent ? '⏳ PENDIENTE DE RESPONDER: el asistente no contestó al cliente.' : null,
-      `🤝 Traspaso del asistente — motivo: ${reason}`,
-      context.text ? `Mensaje del cliente: «${context.text}»` : null,
+      seller ? null : `🤝 Traspaso del asistente — motivo: ${reason}`,
+      resumen ? `Resumen: ${resumen}` : null,
+      ...images.map(
+        (a) =>
+          `🖼️ Imagen: ${a.description || 'el cliente envió una imagen (no se pudo describir)'}`,
+      ),
+      images.length ? this.whereToSeeImage(context.channel) : null,
+      said.length
+        ? `${said.length > 1 ? 'Mensajes' : 'Mensaje'} del cliente: ${said.map((t) => `«${t.slice(0, 500)}»`).join(' · ')}`
+        : null,
       context.channel ? `Canal: ${context.channel}` : null,
       blocked?.reason ? `⛔ ${blocked.reason}` : null,
       blocked?.reply
@@ -978,7 +1029,9 @@ export class AgentToolsService {
       lead.property
         ? `Propiedad: ${lead.property.code} (${TYPE_LABEL[lead.property.propertyType]}${lead.property.city ? `, ${lead.property.city.name}` : ''})`
         : null,
-      'El asistente sigue activo. Si respondes en este chat, se pausa.',
+      seller
+        ? 'El asistente quedó en espera: no responderá hasta que lo reactives en el lead (Asistente pausado).'
+        : 'El asistente sigue activo. Si respondes en este chat, se pausa.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -986,16 +1039,70 @@ export class AgentToolsService {
     const question = silent && context.text ? ` · «${context.text.slice(0, 160)}»` : '';
     await this.core.notifyOwnerOrAdmins(
       lead.assignedUserId,
-      silent
-        ? 'Cliente pendiente de responder'
-        : blocked?.reason
-          ? 'El asistente necesita que revises una conversación'
-          : 'Cliente pide hablar con un asesor',
-      `${who} (${phone}): ${blocked?.reason ?? reason}${question}${lead.property ? ` · ${lead.property.code}` : ''}${warning ? ` · ${warning}` : ''}`,
+      seller
+        ? 'Cliente quiere vender su propiedad'
+        : silent
+          ? 'Cliente pendiente de responder'
+          : blocked?.reason
+            ? 'El asistente necesita que revises una conversación'
+            : 'Cliente pide hablar con un asesor',
+      `${who} (${phone}): ${blocked?.reason ?? reason}${resumen ? ` · ${resumen.slice(0, 200)}` : ''}${question}${lead.property ? ` · ${lead.property.code}` : ''}${warning ? ` · ${warning}` : ''}`,
       lead,
       { push: true },
     );
-    return { ok: true, nota_interna: note };
+    return { ok: true, nota_interna: note, sinRespuesta: silent };
+  }
+
+  /** El cliente envió una imagen en este turno (sin contar stickers ni publicaciones ya identificadas). */
+  async turnHasImages(claims: ConversationClaims): Promise<boolean> {
+    const turn = await this.turnMessages(claims);
+    return turn.some((m) => imagesOf(m.attachments).length > 0);
+  }
+
+  /** Mensajes del cliente que se atienden en este turno, del más antiguo al más reciente. */
+  private async turnMessages(claims: ConversationClaims) {
+    if (!claims.mids?.length) return [];
+    return this.prisma.message.findMany({
+      where: { id: { in: claims.mids }, conversationId: claims.cid },
+      orderBy: { sentAt: 'asc' },
+      select: { content: true, attachments: true },
+    });
+  }
+
+  /** En la línea del asesor (Evolution) Chatwoot es solo un espejo de texto: la imagen está en su celular. */
+  private whereToSeeImage(channel: LeadChannel | null): string {
+    return channel === LeadChannel.WHATSAPP_ASESOR ||
+      channel === LeadChannel.WHATSAPP_ADMIN
+      ? 'Véala en el WhatsApp del asesor: aquí no aparece.'
+      : 'Véala en este chat.';
+  }
+
+  private async summarizeConversation(
+    claims: ConversationClaims,
+    reason: string,
+  ): Promise<string | null> {
+    if (!this.noteAi) return null;
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId: claims.cid },
+      orderBy: { sentAt: 'desc' },
+      take: SUMMARY_MESSAGES,
+      select: { senderType: true, content: true, attachments: true },
+    });
+    const transcript = messages
+      .reverse()
+      .map(
+        (m): TranscriptLine => ({
+          de:
+            m.senderType === MessageSender.CONTACT
+              ? 'cliente'
+              : m.senderType === MessageSender.BOT
+                ? 'asistente'
+                : 'asesor',
+          texto: messageTextForAgent(m.content, m.attachments).slice(0, 600),
+        }),
+      )
+      .filter((m) => m.texto);
+    return this.noteAi.summarize(transcript, reason);
   }
 
   /** Avisa al asesor sin pausar el bot y, solo si el aviso salió, entrega el número autorizado. */

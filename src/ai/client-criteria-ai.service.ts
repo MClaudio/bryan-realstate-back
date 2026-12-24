@@ -6,6 +6,7 @@ import {
   CLIENT_CRITERIA_SCHEMA,
   CLIENT_CRITERIA_SYSTEM_PROMPT,
 } from './prompts/client-criteria.prompt';
+import { samplingParams } from './utils/model-params';
 
 export interface CriteriaAiInput {
   id: string;
@@ -91,7 +92,7 @@ export class ClientCriteriaAiService {
     const { model, temperature, maxOutputTokens } = this.config.criteria;
     const completion = await this.getClient().chat.completions.create({
       model,
-      temperature,
+      ...samplingParams(model, temperature),
       max_completion_tokens: maxOutputTokens,
       response_format: {
         type: 'json_schema',

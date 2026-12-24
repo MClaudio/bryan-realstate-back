@@ -1,7 +1,16 @@
 jest.mock('../clients/clients.service', () => ({ ClientsService: class {} }));
 
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { IdentityKind, LeadChannel, LeadStage } from '@prisma/client';
+import {
+  BadGatewayException,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  IdentityKind,
+  LeadChannel,
+  LeadStage,
+  WhatsappLineCode,
+} from '@prisma/client';
 import { LeadsService } from './leads.service';
 
 const baseLead = {
@@ -64,7 +73,11 @@ const makeService = (
       ),
       findMany: jest.fn(async () => [{ id: 'prop-1', code: '01' }]),
     },
-    conversation: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    conversation: {
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      deleteMany: jest.fn(async () => ({ count: 1 })),
+    },
+    aiReplyAudit: { deleteMany: jest.fn(async () => ({ count: 1 })) },
     client: {
       findFirst: jest.fn(async () => existingClient),
       findUnique: jest.fn(async () => ({
@@ -82,14 +95,24 @@ const makeService = (
     addEvent: jest.fn(async () => ({})),
     notifyStageChange: jest.fn(async () => undefined),
   };
+  const n8n = {
+    enabled: true,
+    call: jest.fn(async (): Promise<unknown> => ({
+      ok: true,
+      status: 200,
+      data: { ok: true, failed: [] },
+    })),
+  };
   return {
     service: new LeadsService(
       prisma as never,
       clients as never,
       notifications as never,
       core as never,
+      n8n as never,
     ),
     prisma,
+    n8n,
     clients,
     notifications,
     core,
@@ -250,33 +273,134 @@ describe('LeadsService.exportCsv', () => {
 });
 
 describe('LeadsService.remove', () => {
-  it('borra el lead y las notificaciones que enlazan a él', async () => {
-    const { service, prisma } = makeService();
+  const cloud = {
+    id: 'conv-1',
+    lineCode: WhatsappLineCode.EMPRESA,
+    externalThreadId: 'cw:7',
+    chatwootConversationId: 7,
+    chatwootInboxId: 3,
+  };
+  const mirror = {
+    id: 'conv-2',
+    lineCode: WhatsappLineCode.ASESOR,
+    externalThreadId: 'asesor:+593987654321',
+    chatwootConversationId: 9,
+    chatwootInboxId: 5,
+  };
+  const withConversations = (conversations: unknown[]) =>
+    makeService({
+      ...baseLead,
+      identity: { ...baseLead.identity, chatwootContactId: 40 },
+      conversations,
+    } as never);
+
+  const expectNothingDeleted = (
+    prisma: ReturnType<typeof makeService>['prisma'],
+  ) => {
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.conversation.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.lead.delete).not.toHaveBeenCalled();
+  };
+
+  it('borra el lead con sus conversaciones, auditorías y notificaciones', async () => {
+    const { service, prisma } = withConversations([cloud]);
     await expect(service.remove('lead-1', 'admin-1')).resolves.toEqual({
       deleted: true,
       id: 'lead-1',
+      chatwootPending: false,
     });
     expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
       where: { entityType: 'lead', entityId: 'lead-1' },
     });
+    // Los mensajes caen en cascada: el asistente no recibe la conversación anterior si la persona vuelve.
+    expect(prisma.conversation.deleteMany).toHaveBeenCalledWith({
+      where: { leadId: 'lead-1' },
+    });
+    expect(prisma.aiReplyAudit.deleteMany).toHaveBeenCalledWith({
+      where: {
+        OR: [{ leadId: 'lead-1' }, { conversationId: { in: ['conv-1'] } }],
+      },
+    });
     expect(prisma.lead.delete).toHaveBeenCalledWith({
       where: { id: 'lead-1' },
-    });
-    // La conversación queda: si la persona vuelve a escribir, su lead nuevo no nace pausado.
-    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
-      where: { leadId: 'lead-1' },
-      data: { botPaused: false },
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it('borra en Chatwoot antes que en la base; en el espejo, también las anteriores del contacto', async () => {
+    const { service, prisma, n8n } = withConversations([cloud, mirror]);
+    await service.remove('lead-1', 'admin-1');
+    expect(n8n.call).toHaveBeenCalledWith(
+      'bre-38-eliminar-conversacion',
+      { conversationIds: [7, 9], contactId: 40, mirrorInboxIds: [5] },
+      expect.any(Number),
+    );
+    expect(n8n.call.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.$transaction.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('un espejo que es de otro teléfono no arrastra las conversaciones de este contacto', async () => {
+    const { service, n8n } = withConversations([
+      { ...mirror, externalThreadId: 'asesor:+593911111111' },
+    ]);
+    await service.remove('lead-1', 'admin-1');
+    expect(n8n.call).toHaveBeenCalledWith(
+      'bre-38-eliminar-conversacion',
+      { conversationIds: [9], contactId: 40, mirrorInboxIds: [] },
+      expect.any(Number),
+    );
+  });
+
+  it('sin conversación en Chatwoot no llama a n8n', async () => {
+    const { service, prisma, n8n } = withConversations([
+      { ...mirror, chatwootConversationId: null },
+    ]);
+    await service.remove('lead-1', 'admin-1');
+    expect(n8n.call).not.toHaveBeenCalled();
+    expect(prisma.lead.delete).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['n8n no responde', { ok: false, status: 0, error: 'timeout' }],
+    ['el flujo no está importado', { ok: false, status: 404 }],
+    [
+      'Chatwoot rechaza el borrado',
+      {
+        ok: true,
+        status: 200,
+        data: { ok: false, failed: [{ id: 7, status: 401 }] },
+      },
+    ],
+    ['respuesta vacía', { ok: true, status: 200 }],
+  ])('%s → error y no se borra nada', async (_, result) => {
+    const { service, prisma, n8n } = withConversations([cloud]);
+    n8n.call.mockResolvedValueOnce(result);
+    await expect(service.remove('lead-1', 'admin-1')).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+    expectNothingDeleted(prisma);
+  });
+
+  it('con la integración apagada borra en la base y avisa que Chatwoot queda pendiente', async () => {
+    const { service, prisma, n8n } = withConversations([cloud]);
+    n8n.enabled = false;
+    await expect(service.remove('lead-1', 'admin-1')).resolves.toMatchObject({
+      deleted: true,
+      chatwootPending: true,
+    });
+    expect(n8n.call).not.toHaveBeenCalled();
+    expect(prisma.conversation.deleteMany).toHaveBeenCalled();
+  });
+
   it('lead inexistente → 404 sin borrar nada', async () => {
-    const { service, prisma } = makeService();
+    const { service, prisma, n8n } = makeService();
     prisma.lead.findUnique.mockResolvedValueOnce(null as never);
     await expect(service.remove('nope', 'admin-1')).rejects.toBeInstanceOf(
       NotFoundException,
     );
-    expect(prisma.lead.delete).not.toHaveBeenCalled();
+    expect(n8n.call).not.toHaveBeenCalled();
+    expectNothingDeleted(prisma);
   });
 });
 
@@ -363,7 +487,11 @@ describe('LeadsService: chats que lleva un asesor', () => {
         findMany: jest.fn(async () => [
           {
             leadId: 'traspaso',
-            detail: { motivo: 'dato que falta', pregunta: '¿Hay riego?' },
+            detail: {
+              motivo: 'dato que falta',
+              resumen: 'Quiere un terreno con riego.',
+              pregunta: '¿Hay riego?',
+            },
           },
         ]),
       },
@@ -376,6 +504,7 @@ describe('LeadsService: chats que lleva un asesor', () => {
     };
     const service = new LeadsService(
       prisma as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -407,7 +536,11 @@ describe('LeadsService: chats que lleva un asesor', () => {
     const res = await service.humanQueue({});
     expect(res.pending[0]).toMatchObject({
       botPaused: false,
-      handoff: { reason: 'dato que falta', question: '¿Hay riego?' },
+      handoff: {
+        reason: 'dato que falta',
+        summary: 'Quiere un terreno con riego.',
+        question: '¿Hay riego?',
+      },
     });
   });
 

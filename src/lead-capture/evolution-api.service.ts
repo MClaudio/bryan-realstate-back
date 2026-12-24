@@ -24,6 +24,8 @@ export interface EvolutionConnectResult {
 }
 
 const TIMEOUT_MS = 10_000;
+/** Evolution reintenta la descarga a los 5 s si WhatsApp falla: necesita más margen que el resto. */
+const MEDIA_TIMEOUT_MS = 20_000;
 const STATE_CACHE_MS = 20_000;
 /** Esperas entre las consultas de estado tras un logout fallido (≈4,5 s en total). */
 const LOGOUT_RECHECK_DELAYS_MS = [0, 1_500, 3_000];
@@ -123,6 +125,44 @@ export class EvolutionApiService {
         ok: false,
         error: `Evolution no respondió: ${errorMessage(error)}`.slice(0, 300),
       };
+    }
+  }
+
+  /**
+   * Archivo de un mensaje recibido (imagen, audio…). El webhook de Evolution no lo trae. Nunca lanza: null si el
+   * mensaje ya no está en Evolution, no tiene archivo o el servidor no responde.
+   */
+  async mediaBase64(
+    instance: string,
+    messageId: string,
+  ): Promise<{ bytes: Buffer; mime: string } | null> {
+    if (!this.configured) return null;
+    try {
+      const res = await this.request(
+        'POST',
+        `/chat/getBase64FromMediaMessage/${encodeURIComponent(instance)}`,
+        { message: { key: { id: messageId } }, convertToMp4: false },
+        MEDIA_TIMEOUT_MS,
+      );
+      const { base64, mimetype } = res.data ?? {};
+      if (res.status >= 400 || typeof base64 !== 'string' || !base64) {
+        this.logger.warn(
+          `Evolution no entregó el archivo del mensaje (${instance}): ${res.status} ${evolutionMessage(res.data)}`.trim(),
+        );
+        return null;
+      }
+      return {
+        bytes: Buffer.from(base64.replace(/^data:[^,]*,/, ''), 'base64'),
+        mime: (typeof mimetype === 'string' ? mimetype : '')
+          .split(';')[0]
+          .trim()
+          .toLowerCase(),
+      };
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo pedir el archivo a Evolution (${instance}): ${errorMessage(error)}`,
+      );
+      return null;
     }
   }
 
@@ -271,6 +311,7 @@ export class EvolutionApiService {
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
+    timeoutMs = TIMEOUT_MS,
   ): Promise<EvolutionResponse> {
     const res = await fetch(`${this.baseUrl()}${path}`, {
       method,
@@ -280,7 +321,7 @@ export class EvolutionApiService {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     let data: Record<string, unknown> | null = null;

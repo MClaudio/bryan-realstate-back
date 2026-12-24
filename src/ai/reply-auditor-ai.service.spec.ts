@@ -27,6 +27,7 @@ const config = (over: Partial<AiConfig['replyAuditor']> = {}): AiConfig => ({
     timeoutMs: 1000,
   },
   replyAuditor: { enabled: true, model: null, timeoutMs: 8000, ...over },
+  handoffNote: { enabled: true, model: 'm', visionModel: 'm', timeoutMs: 1000 },
 });
 
 const input: ReplyAuditInput = {

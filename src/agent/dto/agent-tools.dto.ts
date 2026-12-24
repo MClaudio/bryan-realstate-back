@@ -20,6 +20,12 @@ import {
 import { PROFILE_FIELDS } from '../client-profile';
 import { ALLOWED_INTENTS } from '../reply-validator';
 
+/** Recorta un texto largo escrito por el LLM: pasarse del límite no debe impedir el traspaso. */
+const Truncate = (max: number) =>
+  Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().slice(0, max) : value,
+  );
+
 /** Toda llamada de herramienta lleva el token de conversación emitido por el backend. */
 export class AgentBaseDto {
   @IsString()
@@ -41,7 +47,8 @@ export class PropertyDetailDto extends AgentBaseDto {
 }
 
 export class CompanyInfoDto extends AgentBaseDto {
-  @IsOptional() @IsString() @MaxLength(40) tema?: string;
+  /** Lo envía n8n, pero ya no filtra: el agente no conoce los temas guardados. */
+  @IsOptional() @IsString() @MaxLength(300) tema?: string;
 }
 
 export class InterestFactDto {
@@ -76,9 +83,13 @@ export class RegisterAppointmentDto extends AgentBaseDto {
 }
 
 export class HandoffDto extends AgentBaseDto {
-  @IsString() @Length(3, 300) motivo!: string;
+  @Truncate(300) @IsString() @Length(3, 300) motivo!: string;
+  /** Qué quiere el cliente, para la nota interna. Si falta, lo redacta el backend. */
+  @IsOptional() @Truncate(600) @IsString() @MaxLength(600) resumen?: string;
   /** true = al cliente no se le envía nada en este turno; queda pendiente de que responda un asesor. */
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() sinRespuesta?: boolean;
+  /** true = quiere vender su propiedad: el asistente queda en espera hasta que el equipo lo reactive. */
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() quiereVender?: boolean;
 }
 
 /** Aviso al asesor sin pausar el bot (antes de compartir su número). */
@@ -101,7 +112,8 @@ export class AlertsPreferenceDto extends AgentBaseDto {
 }
 
 export class ValidateReplyDto extends AgentBaseDto {
-  @IsString() @Length(1, 4000) reply!: string;
+  /** Vacío cuando el agente deja la consulta pendiente (sinRespuesta). */
+  @IsString() @MaxLength(4000) reply!: string;
   @IsOptional() @IsIn(ALLOWED_INTENTS as unknown as string[]) intent?: string;
   /** Resultados de herramientas de esta ejecución (intermediateSteps) */
   @IsOptional() @IsArray() @ArrayMaxSize(50) facts?: unknown[];
