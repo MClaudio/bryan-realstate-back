@@ -124,6 +124,8 @@ model Property {
   address                String
   cityId                 String?                  @map("city_id") @db.Uuid
   referenceSector        String?                  @map("reference_sector")
+  /// Referencia opcional para ubicarla ("Cerca de la escuela del Milenio"). Uso interno: no sale en la web pública.
+  locationReference      String?                  @map("location_reference")
   locationUrl            String                   @map("location_url")
   constructionArea       Decimal                  @map("construction_area") @db.Decimal(10, 2)
   landArea               Decimal                  @map("land_area") @db.Decimal(10, 2)

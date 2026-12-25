@@ -39,6 +39,12 @@ export class CreatePropertyDto {
   @IsNotEmpty()
   referenceSector: string;
 
+  /** Referencia para ubicar la propiedad ("Cerca de la escuela del Milenio"). Vacía → null. */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsString()
+  @IsOptional()
+  locationReference?: string | null;
+
   // Se pinta como enlace en la web pública: solo http(s) (nunca javascript: ni data:).
   @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { message: 'La ubicación debe ser un enlace http(s) válido' })
   @IsNotEmpty()
