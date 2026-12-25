@@ -41,6 +41,12 @@ export class UpdatePropertyDto {
   @IsNotEmpty()
   referenceSector?: string;
 
+  /** Referencia para ubicar la propiedad ("Cerca de la escuela del Milenio"). Vacía → null. */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsString()
+  @IsOptional()
+  locationReference?: string | null;
+
   @IsString()
   @IsOptional()
   locationUrl?: string;
