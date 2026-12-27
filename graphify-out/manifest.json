@@ -300,8 +300,8 @@
     "semantic_hash": ""
   },
   "scripts/eval-reply-auditor.ts": {
-    "mtime": 1798145589.2153068,
-    "ast_hash": "14ce2735f775fe0c6f6a4009f53c2bbd",
+    "mtime": 1798386125.2460277,
+    "ast_hash": "0f1fad7fc4920be8daaa1ba0d15d0105",
     "semantic_hash": ""
   },
   "skills-lock.json": {
@@ -360,13 +360,13 @@
     "semantic_hash": ""
   },
   "src/agent/agent-tools.service.spec.ts": {
-    "mtime": 1798070007.773172,
-    "ast_hash": "d445cf57e737ac0ead08388fd0db6a31",
+    "mtime": 1798386055.5625763,
+    "ast_hash": "b9c7fb1f001cd412edc182470e40d843",
     "semantic_hash": ""
   },
   "src/agent/agent-tools.service.ts": {
-    "mtime": 1798070153.9234185,
-    "ast_hash": "58636b802f6a23a069e23589b702d0ab",
+    "mtime": 1798386055.5625763,
+    "ast_hash": "29e95e44809f47f09c8790549c5b7f7b",
     "semantic_hash": ""
   },
   "src/agent/agent-tools.silent.spec.ts": {
@@ -540,8 +540,8 @@
     "semantic_hash": ""
   },
   "src/ai/prompts/reply-auditor.prompt.ts": {
-    "mtime": 1798145557.2330215,
-    "ast_hash": "b524be4bea977d6d4c0bc3c9eaa87499",
+    "mtime": 1798386267.5504627,
+    "ast_hash": "569f22a99d7040957b052ec889891539",
     "semantic_hash": ""
   },
   "src/ai/property-alert-message-ai.service.ts": {
@@ -755,8 +755,8 @@
     "semantic_hash": ""
   },
   "src/configurations/configurations.module.ts": {
-    "mtime": 1797436407.756704,
-    "ast_hash": "49f4c935dc6fcc1a0195c9c27aa1031e",
+    "mtime": 1798386055.5625763,
+    "ast_hash": "c4f7f29d093668818383d80ff60f2e3f",
     "semantic_hash": ""
   },
   "src/configurations/configurations.service.ts": {
@@ -2482,6 +2482,121 @@
   "src/properties/dto/location-reference.spec.ts": {
     "mtime": 1798204656.731114,
     "ast_hash": "df59984f8bee4e89f63677df06215b54",
+    "semantic_hash": ""
+  },
+  "prisma/migrations/20261227120000_credit_institutions/migration.sql": {
+    "mtime": 1798386055.4867196,
+    "ast_hash": "b7b702b298d1266f7e731ef40d0f08f0",
+    "semantic_hash": ""
+  },
+  "src/configurations/credit-institutions.controller.spec.ts": {
+    "mtime": 1798386007.5352614,
+    "ast_hash": "1d4e111e6ab7efcf995198975ac0d4d8",
+    "semantic_hash": ""
+  },
+  "src/configurations/credit-institutions.controller.ts": {
+    "mtime": 1798386055.4317467,
+    "ast_hash": "b905189f4a299e868be76151a3ce9da7",
+    "semantic_hash": ""
+  },
+  "src/configurations/dto/credit-institution.dto.ts": {
+    "mtime": 1798386055.400698,
+    "ast_hash": "e78982674a11ded9596a16cbe2df022f",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1798400559.0077724,
+    "ast_hash": "d4413abac6549d1c41b92e8c8059a351",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1798400559.0077724,
+    "ast_hash": "5c27369b226fcf2be8a6cfe52224e767",
+    "semantic_hash": ""
+  },
+  "docs/01 - Estructura y M\u00f3dulos.md": {
+    "mtime": 1798400558.795947,
+    "ast_hash": "e2d9a3a4c214cfb02614ac8b21664578",
+    "semantic_hash": ""
+  },
+  "docs/02 - Autenticaci\u00f3n y Sesiones.md": {
+    "mtime": 1798400558.7975464,
+    "ast_hash": "dcae05eba0c57fdb1b8b8b1f004412e7",
+    "semantic_hash": ""
+  },
+  "docs/03 - Usuarios y Clientes.md": {
+    "mtime": 1798400558.798605,
+    "ast_hash": "39dd8571966690308795e93186b64331",
+    "semantic_hash": ""
+  },
+  "docs/04 - Propiedades e Intereses.md": {
+    "mtime": 1798400558.800201,
+    "ast_hash": "a9a34fb80fb22a58795ac531d165cc9b",
+    "semantic_hash": ""
+  },
+  "docs/05 - Procesos, Archivos y Configuraci\u00f3n.md": {
+    "mtime": 1798400558.801253,
+    "ast_hash": "d37ac305aa820a695fb978bf02c9a2bb",
+    "semantic_hash": ""
+  },
+  "docs/06 - Lista Negra.md": {
+    "mtime": 1798400558.8023214,
+    "ast_hash": "b2751ef324bf498972e35361c4207d92",
+    "semantic_hash": ""
+  },
+  "docs/07 - Notificaciones y Colas.md": {
+    "mtime": 1798400558.8033843,
+    "ast_hash": "c92dba9011bc32d5fdcf75b470c16192",
+    "semantic_hash": ""
+  },
+  "docs/08 - Sincronizaci\u00f3n Google Contacts.md": {
+    "mtime": 1798400558.8044667,
+    "ast_hash": "d89993f7889baaefce7c649d9134890e",
+    "semantic_hash": ""
+  },
+  "docs/09 - Referencia de Endpoints.md": {
+    "mtime": 1798400558.8060462,
+    "ast_hash": "1d59e23ace291116906fbc993b27e9bd",
+    "semantic_hash": ""
+  },
+  "docs/README.md": {
+    "mtime": 1798400558.9892526,
+    "ast_hash": "f0bef32439f560aa9073f594c3e11970",
+    "semantic_hash": ""
+  },
+  "docs/general/01 - Contexto y Problema.md": {
+    "mtime": 1798400558.99677,
+    "ast_hash": "772d311a33453717e68a6433ce1eb566",
+    "semantic_hash": ""
+  },
+  "docs/general/02 - Arquitectura General.md": {
+    "mtime": 1798400558.808042,
+    "ast_hash": "a70dff793be0aaf022d1bb8936d4a6c9",
+    "semantic_hash": ""
+  },
+  "docs/general/03 - Modelo de Datos.md": {
+    "mtime": 1798400558.8090477,
+    "ast_hash": "871a448e6308e7633bd216bee6a4bd29",
+    "semantic_hash": ""
+  },
+  "docs/incidencias/debug-file-upload-stuck-41pct.md": {
+    "mtime": 1798400558.8480177,
+    "ast_hash": "7be86e40c3e6371e47424300002ddc53",
+    "semantic_hash": ""
+  },
+  "docs/planes/Endpoint y Front para Cambio de Contrase\u00f1a con Validaci\u00f3n.md": {
+    "mtime": 1770317818.91,
+    "ast_hash": "2908c163d67a683e112d580e637ebeb7",
+    "semantic_hash": ""
+  },
+  "docs/planes/prd-inmobiliaria.md": {
+    "mtime": 1770246068.16,
+    "ast_hash": "9fc7a68fc288a5b229e03cd209372ca6",
+    "semantic_hash": ""
+  },
+  "docs/planes/technical-architecture-inmobiliaria.md": {
+    "mtime": 1777141395.3836265,
+    "ast_hash": "255d1ab364da36f472a5a412d81a18e6",
     "semantic_hash": ""
   }
 }
