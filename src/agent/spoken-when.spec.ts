@@ -1,7 +1,34 @@
-import { spokenWhen } from './spoken-when';
+import { spokenSchedule, spokenWhen } from './spoken-when';
 
 // Hora de Ecuador (UTC-5) → instante
 const ec = (iso: string) => new Date(`${iso}-05:00`);
+
+describe('spokenSchedule: un día por línea, con sus horas juntas', () => {
+  // Martes 29 de diciembre de 2026, 13:49 (conversación real).
+  const now = ec('2026-12-29T13:49:00');
+  const say = (...at: string[]) => spokenSchedule(at.map(ec), now);
+
+  it('no repite el día cuando tiene más de un horario', () => {
+    expect(
+      say('2026-12-29T16:00:00', '2026-12-30T09:00:00', '2026-12-30T11:30:00'),
+    ).toEqual([
+      'hoy a las 04:00 p. m.',
+      'mañana a las 09:00 a. m. o a las 11:30 a. m.',
+    ]);
+  });
+
+  it('con tres horas el mismo día, y con la una de la tarde', () => {
+    expect(
+      say('2026-12-31T09:00:00', '2026-12-31T11:00:00', '2026-12-31T13:00:00'),
+    ).toEqual([
+      'este jueves a las 09:00 a. m., a las 11:00 a. m. o a la 01:00 p. m.',
+    ]);
+  });
+
+  it('sin horarios no hay líneas', () => {
+    expect(say()).toEqual([]);
+  });
+});
 
 describe('spokenWhen: día y hora como los diría una persona', () => {
   // Jueves 24 de diciembre de 2026, 15:47 (conversación real).

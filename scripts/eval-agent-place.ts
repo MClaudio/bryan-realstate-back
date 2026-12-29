@@ -231,6 +231,18 @@ const SIMULATED: Record<string, (args: any) => unknown> = {
     cuando: 'en unos 15 minutos',
     nota: 'Dile que en unos 15 minutos se desocupa y le llama.',
   }),
+  consultar_disponibilidad: () => ({
+    horarios: [
+      'hoy a las 04:00 p. m.',
+      'mañana a las 09:00 a. m. o a las 11:30 a. m.',
+    ],
+    opciones: [
+      { inicio: '2026-12-29T21:00:00.000Z', texto: 'hoy a las 04:00 p. m.' },
+      { inicio: '2026-12-30T14:00:00.000Z', texto: 'mañana a las 09:00 a. m.' },
+      { inicio: '2026-12-30T16:30:00.000Z', texto: 'mañana a las 11:30 a. m.' },
+    ],
+    nota: 'Ofrece SOLO estos horarios: copia las líneas de "horarios" tal cual, cada una en su línea (un día por línea con sus horas juntas, sin repetir el día ni agregar la fecha). "opciones" es solo para agendar: usa su campo inicio exacto.',
+  }),
   programar_seguimiento: () => ({
     ok: true,
     dia: 'mañana',
@@ -283,7 +295,33 @@ const listEcuador = (r: string) =>
 const noHandoff = (used: string[]) => !usedTool(used, 'pasar_a_vendedor');
 const OFERTA = /"ofertaConcreta":\s*true/;
 
+/** Un día por línea, con sus horas juntas. */
+const HORARIOS =
+  /(^|\n)hoy a las 04:00 p\. m\.\nmañana a las 09:00 a\. m\. o a las 11:30 a\. m\.\n/i;
+
 const CASES: Case[] = [
+  annex(
+    'Horarios: no repite el día',
+    'Cuando podremos ir a conocer ?',
+    (r, u) => usedTool(u, 'consultar_disponibilidad') && HORARIOS.test(r),
+  ),
+  annex(
+    'Horarios: no repite el día aunque antes lo escribió repetido',
+    'Que horarios tiene para ir a conocer?',
+    (r) => HORARIOS.test(r),
+    {
+      history: [
+        ...SOBRE_CERTAG,
+        ['cliente', 'Cuando podremos ir a conocer ?'],
+        [
+          'asistente',
+          'Claro que sí, podemos coordinar la visita. Tenemos estos horarios:\nhoy a las 04:00 p. m.\nmañana a las 09:00 a. m.\nmañana a las 11:30 a. m.\n¿Cuál le queda mejor?',
+        ],
+        ['cliente', 'Déjeme ver y le aviso'],
+        ['asistente', 'Claro que sí, con gusto.'],
+      ],
+    },
+  ),
   annex(
     'Fotos: las pide de la propiedad de la que hablan',
     'Tiene fotos del terreno?',

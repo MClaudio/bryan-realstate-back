@@ -319,6 +319,16 @@ const CASES: Case[] = [
       'Este terreno está en Vicente Peña Reyes, Gualaceo, a 5 minutos de la ciudad.',
   },
   {
+    name: 'horarios: un día por línea con sus horas juntas',
+    expected: 'PASS',
+    intent: 'agendar',
+    hoy: HOY,
+    tools: [horariosHablados],
+    client: ['Cuando podremos ir a conocer ?'],
+    reply:
+      'Claro que sí, podemos coordinar la visita. Tenemos estos horarios:\nmañana a las 09:00 a. m. o a las 11:30 a. m.\neste sábado a las 09:00 a. m.\n¿Cuál le queda mejor?',
+  },
+  {
     name: 'ofrece una hora que no está entre las opciones',
     expected: 'NOT_PASS',
     intent: 'agendar',

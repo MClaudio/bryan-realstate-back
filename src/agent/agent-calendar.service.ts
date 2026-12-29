@@ -8,7 +8,7 @@ import {
   googleErrorText,
 } from '../google-calendar/appointment-google-sync.service';
 import type { ConversationClaims } from './conversation-token';
-import { spokenWhen } from './spoken-when';
+import { spokenSchedule, spokenWhen } from './spoken-when';
 
 /**
  * Agenda de visitas para el asistente de WhatsApp.
@@ -187,8 +187,12 @@ export class AgentCalendarService {
 
       return opciones.length
         ? {
+            horarios: spokenSchedule(
+              opciones.map((o) => new Date(o.inicio)),
+              new Date(),
+            ),
             opciones,
-            nota: 'Ofrece SOLO estas opciones, cada una en su línea y con su texto tal cual (sin agregar la fecha). Para agendar usa el campo inicio exacto.',
+            nota: 'Ofrece SOLO estos horarios: copia las líneas de "horarios" tal cual, cada una en su línea (un día por línea con sus horas juntas, sin repetir el día ni agregar la fecha). "opciones" es solo para agendar: usa su campo inicio exacto.',
           }
         : {
             opciones: [],
