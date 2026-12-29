@@ -55,7 +55,7 @@ const make = (attachments: unknown, reply = true) => {
     { byCode: async () => null } as never,
     {} as never,
     images as never,
-    {} as never,
+    { get: async () => null } as never,
   );
   return { service, images, conversation };
 };

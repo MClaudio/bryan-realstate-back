@@ -184,6 +184,86 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
   });
 });
 
+describe('EvolutionProcessor: la copia a Chatwoot no frena la respuesta', () => {
+  const build = (chatwootConversationId: number | null) => {
+    const log: string[] = [];
+    const releases: (() => void)[] = [];
+    let n = 0;
+    const core = {
+      upsertIdentity: async () => ({ id: 'i-1', displayName: null }),
+      upsertConversation: async () => ({ id: 'conv-1', leadId: 'lead-1', botPaused: false, chatwootConversationId }),
+      addMessage: async () => ({
+        created: true,
+        message: { id: `msg-${++n}`, externalId: `evo:asesor:${n}`, sentAt: new Date() },
+      }),
+      linkByRefCode: async () => null,
+      ensureLead: async () => ({ lead: { id: 'lead-1', propertyId: 'p-1' }, created: false }),
+    };
+    const p = new EvolutionProcessor(
+      {
+        lead: { update: async () => ({ id: 'lead-1' }), updateMany: async () => ({}) },
+        conversation: { findUniqueOrThrow: async () => ({ id: 'conv-1' }), updateMany: async () => ({}) },
+        contactIdentity: { update: async () => ({}) },
+      } as never,
+      { register: jest.fn() } as never,
+      { byInstance: async () => ({ code: WhatsappLineCode.ASESOR, isActive: true, chatwootInboxId: 1 }) } as never,
+      guard as never,
+      core as never,
+      {} as never,
+      { onIncoming: async () => void log.push('asistente') } as never,
+      {
+        enabled: true,
+        call: (_f: string, b: { message: { content: string } }) => {
+          log.push(`copia ${b.message.content}`);
+          return new Promise((ok, fail) =>
+            releases.push(() => (b.message.content === 'falla' ? fail(new Error('red')) : ok({ ok: true, data: {} }))),
+          );
+        },
+      } as never,
+    );
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const incoming = () => p.handle({ payload: msg({ instance: 'asesor', text: 'hola' }) } as never);
+    const bot = (text: string) =>
+      p.registerOutbound({ instance: 'asesor', messageId: text, phone: '+593987654321', text, senderType: 'BOT' });
+    return { log, releases, tick, incoming, bot };
+  };
+
+  it('si el chat ya está en Chatwoot, el asistente arranca sin esperar la copia', async () => {
+    const t = build(55);
+    const done = t.incoming();
+    await t.tick();
+    expect(t.log).toContain('asistente');
+    t.releases[0]();
+    await done;
+  });
+
+  it('en el primer contacto espera la copia: la nota al asesor necesita el chat de Chatwoot', async () => {
+    const t = build(null);
+    const done = t.incoming();
+    await t.tick();
+    expect(t.log).toEqual(['copia hola']);
+    t.releases[0]();
+    await done;
+    expect(t.log).toEqual(['copia hola', 'asistente']);
+  });
+
+  it('las respuestas del bot se registran sin esperar y se copian en orden, aunque una falle', async () => {
+    const t = build(55);
+    await expect(t.bot('falla')).resolves.toEqual({ registered: true });
+    await t.bot('dos');
+    await t.bot('tres');
+    await t.tick();
+    expect(t.log).toEqual(['copia falla']);
+    t.releases[0]();
+    await t.tick();
+    expect(t.log).toEqual(['copia falla', 'copia dos']);
+    t.releases[1]();
+    await t.tick();
+    expect(t.log).toEqual(['copia falla', 'copia dos', 'copia tres']);
+    t.releases[2]();
+  });
+});
+
 describe('EvolutionProcessor.handle: mensajes que salen del teléfono de ventas', () => {
   const build = (created: boolean) => {
     const core = {

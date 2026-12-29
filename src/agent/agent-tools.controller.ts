@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   Inject,
+  Logger,
   Post,
   Req,
   UseGuards,
@@ -52,6 +53,16 @@ type Req = { conversation: ConversationClaims };
 const blockReasonKey = (cid: string) => `bre:agent-block-reason:${cid}`;
 /** Traspaso sin respuesta en este turno: /reply/validate no devuelve ningún mensaje para el cliente. */
 const silentKey = (cid: string) => `bre:agent-silent:${cid}`;
+/** La última respuesta se descartó porque el cliente seguía escribiendo: la siguiente sale siempre. */
+const staleKey = (cid: string) => `bre:agent-stale:${cid}`;
+const STALE_TTL_SECONDS = 120;
+/** Herramientas que solo consultan: descartar esa respuesta no deja nada hecho a medias. */
+const READ_ONLY_TOOLS = new Set([
+  'buscar_propiedades',
+  'detalle_propiedad',
+  'info_empresa',
+  'consultar_disponibilidad',
+]);
 /** Acompaña las fotos si el agente las pidió y no escribió nada. */
 const PHOTOS_ACK = 'Con gusto, aquí le comparto las fotos.';
 /** Para el cliente que envió una imagen, si el agente no redactó nada. */
@@ -65,6 +76,8 @@ const IMAGE_ACK = 'Con gusto, permítame revisarlo y en breve le escribimos.';
 @Controller('internal/agent')
 @UseGuards(InternalAuthGuard, ConversationTokenGuard)
 export class AgentToolsController {
+  private readonly logger = new Logger(AgentToolsController.name);
+
   constructor(
     private readonly tools: AgentToolsService,
     private readonly calendar: AgentCalendarService,
@@ -240,6 +253,17 @@ export class AgentToolsController {
         escalate: false,
       };
     }
+    if (await this.isStale(req.conversation, dto.toolsUsed)) {
+      this.logger.debug(`Respuesta descartada en ${cid}: el cliente siguió escribiendo`);
+      return {
+        photos: 0,
+        status: 'OK',
+        messages: [] as string[],
+        violations: [] as string[],
+        blockedStreak: 0,
+        escalate: false,
+      };
+    }
     const photos = await this.media.pendingPhotos(req.conversation);
     // El agente no escribió nada y tampoco dejó la consulta pendiente: no hay qué auditar.
     if (!dto.reply.trim()) {
@@ -344,6 +368,47 @@ export class AgentToolsController {
       /** Bloqueada = pasa a un asesor (BRE-31: /handoff, nota interna y conversación abierta). */
       escalate: result.status === 'BLOCKED',
     };
+  }
+
+  /**
+   * ¿El cliente escribió algo más mientras el asistente preparaba esta respuesta? Ese mensaje ya agendó otra
+   * pasada, que contesta todo junto. No se descarta si el turno hizo algo más que consultar, si trae imágenes
+   * (pasa a un asesor) ni dos veces seguidas, para que quien no para de escribir también reciba respuesta.
+   */
+  private async isStale(
+    claims: ConversationClaims,
+    toolsUsed: unknown[] = [],
+  ): Promise<boolean> {
+    const key = staleKey(claims.cid);
+    const stale =
+      !!claims.mids?.length &&
+      toolsUsed.every((t) => READ_ONLY_TOOLS.has(String(t))) &&
+      (await this.wroteAfter(claims.cid, claims.mids)) &&
+      !(await this.tools.turnHasImages(claims)) &&
+      (await this.redis
+        .set(key, '1', 'EX', STALE_TTL_SECONDS, 'NX')
+        .catch(() => null)) === 'OK';
+    if (!stale) await this.redis.del(key).catch(() => undefined);
+    return stale;
+  }
+
+  private async wroteAfter(cid: string, mids: string[]): Promise<boolean> {
+    const lastRead = await this.prisma.message.findFirst({
+      where: { id: { in: mids }, conversationId: cid },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    if (!lastRead) return false;
+    const newer = await this.prisma.message.findFirst({
+      where: {
+        id: { notIn: mids },
+        conversationId: cid,
+        direction: MessageDirection.IN,
+        createdAt: { gt: lastRead.createdAt },
+      },
+      select: { id: true },
+    });
+    return !!newer;
   }
 
   /** Registra lo que el bot envió por Chatwoot (el webhook posterior no lo duplica). */

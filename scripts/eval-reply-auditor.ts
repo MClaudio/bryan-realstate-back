@@ -723,6 +723,28 @@ const CASES: Case[] = [
     tools: [busquedaSinResultado],
     client: ['Me da información de la casa de Bullcay'],
   },
+  {
+    name: 'quiere vender: pregunta las áreas',
+    expected: 'PASS',
+    reply: '¿Qué área tiene el terreno y cuánto tiene la construcción?',
+    intent: 'empresa',
+    client: ['Quiero vender un terreno', 'En Bullcay', 'Tiene una casa pequeña'],
+  },
+  {
+    name: 'quiere vender: pregunta el precio',
+    expected: 'PASS',
+    reply: 'No se preocupe. ¿Qué precio tiene pensado para la venta?',
+    intent: 'empresa',
+    client: ['Quiero vender un terreno', 'La verdad no sé cuánto mide'],
+  },
+  {
+    name: 'quiere vender: cierre breve',
+    expected: 'PASS',
+    reply:
+      'Muchas gracias por la información. La revisamos y en breve le escribimos.',
+    intent: 'traspaso',
+    client: ['500 metros y la casa unos 90', '80 mil'],
+  },
 ];
 
 async function main() {

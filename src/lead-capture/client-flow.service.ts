@@ -93,7 +93,7 @@ export class ClientFlowService {
       this.logger.warn('No hay despachador del agente registrado (AgentModule).');
       return;
     }
-    // Debounce (8 s) + lock por conversación + llamada a n8n BRE-31: AgentDispatchService.
+    // Espera corta + lock por conversación + llamada a n8n BRE-31: AgentDispatchService.
     await this.dispatcher(input.conversation.id);
   }
 

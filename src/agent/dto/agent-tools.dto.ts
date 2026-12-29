@@ -20,7 +20,7 @@ import {
   IsBoolean,
 } from 'class-validator';
 import { PROFILE_FIELDS } from '../client-profile';
-import { ALLOWED_INTENTS } from '../reply-validator';
+import { ALLOWED_INTENTS, PROPERTY_CODE_MAX } from '../reply-validator';
 
 /** Recorta un texto largo escrito por el LLM: pasarse del límite no debe impedir el traspaso. */
 const Truncate = (max: number) =>
@@ -47,11 +47,11 @@ export class SearchPropertiesDto extends AgentBaseDto {
 }
 
 export class PropertyDetailDto extends AgentBaseDto {
-  @IsString() @Length(1, 40) codigo!: string;
+  @IsString() @Length(1, PROPERTY_CODE_MAX) codigo!: string;
 }
 
 export class MediaRequestDto extends AgentBaseDto {
-  @IsString() @Length(1, 40) codigo!: string;
+  @IsString() @Length(1, PROPERTY_CODE_MAX) codigo!: string;
   @IsIn(['fotos', 'video']) tipo!: 'fotos' | 'video';
 }
 
@@ -98,7 +98,7 @@ export class RegisterAppointmentDto extends AgentBaseDto {
   @IsString() @Length(3, 200) googleEventId!: string;
   @IsISO8601() startsAt!: string;
   @IsISO8601() endsAt!: string;
-  @IsOptional() @IsString() @MaxLength(40) propertyCode?: string;
+  @IsOptional() @IsString() @MaxLength(PROPERTY_CODE_MAX) propertyCode?: string;
 }
 
 export class HandoffDto extends AgentBaseDto {
@@ -136,7 +136,7 @@ export class AvailabilityDto extends AgentBaseDto {
 
 export class BookAppointmentDto extends AgentBaseDto {
   @IsString() @Length(10, 40) inicio!: string;
-  @IsOptional() @IsString() @MaxLength(40) codigo?: string;
+  @IsOptional() @IsString() @MaxLength(PROPERTY_CODE_MAX) codigo?: string;
 }
 
 export class AlertsPreferenceDto extends AgentBaseDto {

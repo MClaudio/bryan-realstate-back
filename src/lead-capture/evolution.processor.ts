@@ -251,12 +251,14 @@ export class EvolutionProcessor implements OnModuleInit {
       );
     }
 
-    await this.mirrorToChatwoot(line, conversation.id, identity.displayName, phone, message.id, {
+    const mirrored = this.queueMirror(line, conversation.id, identity.displayName, phone, message.id, {
       content,
       fromMe: data.fromMe,
       externalId: message.externalId,
       sentAt,
     });
+    // En el primer contacto se espera la copia: la nota interna para el asesor necesita el chat de Chatwoot.
+    if (!conversation.chatwootConversationId) await mirrored;
 
     if (!data.fromMe) {
       const freshConversation = await this.prisma.conversation.findUniqueOrThrow({
@@ -264,6 +266,7 @@ export class EvolutionProcessor implements OnModuleInit {
       });
       await this.clientFlow.onIncoming({ line, conversation: freshConversation, lead: updatedLead });
     }
+    await mirrored;
   }
 
   /**
@@ -314,7 +317,8 @@ export class EvolutionProcessor implements OnModuleInit {
       await this.core.pauseConversation(conversation.id, conversation.leadId, 'asesor_chatwoot');
     }
     if (created && input.senderType === 'BOT' && input.mirrorText !== null) {
-      await this.mirrorToChatwoot(line, conversation.id, null, phone, message.id, {
+      // Sin esperar: BRE-31 no envía el siguiente mensaje hasta recibir esta respuesta.
+      void this.queueMirror(line, conversation.id, null, phone, message.id, {
         content: input.mirrorText ?? input.text ?? null,
         fromMe: true,
         externalId: message.externalId,
@@ -362,7 +366,27 @@ export class EvolutionProcessor implements OnModuleInit {
     }
   }
 
-  /** Espejo en la bandeja API de Chatwoot de la línea (BRE-36). No bloquea la captura si falla. */
+  /** Copias en curso por conversación: van una detrás de otra para que en Chatwoot queden en orden. */
+  private readonly mirrors = new Map<string, Promise<void>>();
+
+  /** Agrega la copia a la fila de su conversación. La promesa nunca se rechaza: un fallo solo se registra. */
+  private queueMirror(...args: Parameters<EvolutionProcessor['mirrorToChatwoot']>): Promise<void> {
+    const conversationId = args[1];
+    const next = (this.mirrors.get(conversationId) ?? Promise.resolve())
+      .then(() => this.mirrorToChatwoot(...args))
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `No se pudo copiar a Chatwoot: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      )
+      .finally(() => {
+        if (this.mirrors.get(conversationId) === next) this.mirrors.delete(conversationId);
+      });
+    this.mirrors.set(conversationId, next);
+    return next;
+  }
+
+  /** Espejo en la bandeja API de Chatwoot de la línea (BRE-36). */
   private async mirrorToChatwoot(
     line: WhatsappLine,
     conversationId: string,

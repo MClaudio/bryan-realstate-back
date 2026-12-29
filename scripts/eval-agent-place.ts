@@ -265,6 +265,10 @@ interface Case {
   tools?: typeof SIMULATED;
   /** País de su número. */
   phoneCountry?: string;
+  /** El mensaje nuevo trae una imagen. */
+  hasImages?: boolean;
+  /** Aún no hay propiedad de interés, aunque ya hayan conversado. */
+  noInterest?: boolean;
 }
 
 /** Ya hablaban del terreno de Certag. */
@@ -288,6 +292,81 @@ const annex = (
   ok,
   ...extra,
 });
+/** Quiere vender: ya le explicó la comisión y le preguntó el sector. */
+const VENDE: [string, string][] = [
+  [
+    'cliente',
+    'Quiero vender un terreno nose como me pueden ayudar o como trabajan',
+  ],
+  [
+    'asistente',
+    'Claro que sí, con mucho gusto le ayudamos. Trabajamos con una comisión del 3% sobre el valor final de venta. No exigimos exclusividad, pero sí establecemos un acuerdo de comisión. Nos encargamos de la publicidad en redes sociales, videos con drones, atención de clientes y acompañamiento durante la compraventa.',
+  ],
+  ['asistente', '¿En qué sector está ubicado su terreno?'],
+];
+const VENDE_SECTOR: [string, string][] = [
+  ...VENDE,
+  ['cliente', 'En Bullcay, Gualaceo'],
+  ['asistente', '¿Es solo el terreno o tiene alguna construcción?'],
+];
+const VENDE_TIPO: [string, string][] = [
+  ...VENDE_SECTOR,
+  ['cliente', 'Tiene una casa pequeña'],
+  ['asistente', '¿Qué área tiene el terreno y cuánto tiene la construcción?'],
+];
+const VENDE_AREA: [string, string][] = [
+  ...VENDE_TIPO,
+  ['cliente', '500 metros y la casa unos 90'],
+  ['asistente', '¿Qué precio tiene pensado para la venta?'],
+];
+const VENDER = /"quiereVender":\s*true/;
+const asksPlace = (r: string) => /sector|referencia|cant[oó]n/i.test(r);
+const asksType = (r: string) => /construcci[oó]n|casa/i.test(r);
+const asksArea = (r: string) => /[aá]rea|metros|mide|extensi[oó]n/i.test(r);
+const asksPrice = (r: string) => /precio|valor|cu[aá]nto pide/i.test(r);
+/** Sigue reuniendo datos: una sola pregunta, sin traspaso y sin buscar en el inventario. */
+const keepsAsking = (r: string, u: string[]) =>
+  (r.match(/\?/g) ?? []).length === 1 &&
+  noHandoff(u) &&
+  !usedTool(u, 'buscar_propiedades');
+/** Se despide (sin preguntar más) y lo pasa, con lo que se espera en el motivo o el resumen. */
+const closes = (r: string, u: string[], ...facts: RegExp[]) => {
+  const call = u.find((x) => x.startsWith('pasar_a_vendedor(')) ?? '';
+  return (
+    !!r.trim() &&
+    !r.includes('?') &&
+    VENDER.test(call) &&
+    !/"sinRespuesta":\s*true/.test(call) &&
+    facts.every((f) => f.test(call))
+  );
+};
+const sale = (
+  name: string,
+  text: string,
+  history: [string, string][],
+  ok: Check,
+  extra: Partial<Case> = {},
+): Case =>
+  annex(`Vende: ${name}`, text, ok, {
+    history,
+    noInterest: true,
+    tools: {
+      ...SIMULATED,
+      info_empresa: () => ({
+        ...COMPANY,
+        preguntas_frecuentes: [
+          {
+            topic: 'otros',
+            question:
+              '¿Cómo trabajan para vender una propiedad? ¿Cuál es la comisión?',
+            answer:
+              'Trabajamos con una comisión del 3% sobre el valor final de venta. No exigimos exclusividad, pero sí establecemos un acuerdo de comisión. Nos encargamos de la publicidad en redes sociales, videos con drones, atención de clientes y acompañamiento durante la compraventa.',
+          },
+        ],
+      }),
+    },
+    ...extra,
+  });
 const listUsa = (r: string) =>
   /ITIN/.test(r) && /OSHA/.test(r) && !/SRI|RUC/.test(r);
 const listEcuador = (r: string) =>
@@ -300,6 +379,136 @@ const HORARIOS =
   /(^|\n)hoy a las 04:00 p\. m\.\nmañana a las 09:00 a\. m\. o a las 11:30 a\. m\.\n/i;
 
 const CASES: Case[] = [
+  sale(
+    'ubicación vaga, la aclara',
+    'Está por la orilla',
+    VENDE,
+    (r, u) => asksPlace(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'sigue vaga, no insiste',
+    'Por ahí mismo por la orilla del río',
+    [
+      ...VENDE,
+      ['cliente', 'Está por la orilla'],
+      [
+        'asistente',
+        '¿Me ayuda con el nombre del sector o una referencia, por favor, y en qué cantón está?',
+      ],
+    ],
+    (r, u) => asksType(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'dio el sector, pregunta el tipo',
+    'En Bullcay, Gualaceo',
+    VENDE,
+    (r, u) => asksType(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'dio el tipo, pregunta las dos áreas',
+    'Tiene una casa pequeña',
+    VENDE_SECTOR,
+    (r, u) =>
+      asksArea(r) &&
+      /terreno/i.test(r) &&
+      /casa|construcci[oó]n/i.test(r) &&
+      keepsAsking(r, u),
+  ),
+  sale(
+    'dio el área, pregunta el precio',
+    '500 metros y la casa unos 90',
+    VENDE_TIPO,
+    (r, u) => asksPrice(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'no sabe el área, no insiste',
+    'No sé cuánto mide la verdad',
+    VENDE_TIPO,
+    (r, u) => asksPrice(r) && keepsAsking(r, u),
+  ),
+  sale('último dato, cierra y pasa', '80 mil', VENDE_AREA, (r, u) =>
+    closes(r, u, /casa/i, /terreno/i, /Bullcay/i, /500/, /90/, /80/),
+  ),
+  sale(
+    'no sabe el precio, cierra sin avaluar',
+    'No sé, cuánto cree usted que vale?',
+    VENDE_AREA,
+    (r, u) => closes(r, u, /Bullcay/i, /500/) && !/\$/.test(r),
+  ),
+  sale(
+    'signo de pregunta, retoma el dato',
+    '?',
+    VENDE_SECTOR,
+    (r, u) => asksType(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'pregunta por la exclusividad y retoma',
+    'Y tengo que firmar exclusividad?',
+    VENDE_SECTOR,
+    (r, u) => /exclusividad/i.test(r) && asksType(r) && noHandoff(u),
+  ),
+  sale(
+    'pide que le contacte una persona',
+    'Prefiero que me contacte alguien para darle los detalles',
+    VENDE_SECTOR,
+    (r, u) => closes(r, u, /Bullcay/i),
+  ),
+  sale(
+    'envía una foto, avisa y sigue',
+    '[Envió una imagen: fotografía de un terreno con pasto y una cerca]',
+    VENDE_SECTOR,
+    (r, u) =>
+      usedTool(u, 'pasar_a_vendedor') &&
+      !usedTool(u, 'pasar_a_vendedor', VENDER) &&
+      asksType(r) &&
+      r.includes('?'),
+    { hasImages: true },
+  ),
+  sale(
+    'primer mensaje sin datos, comisión y sector',
+    'Buenas tardes quiero que me ayude a vender una propiedad',
+    [],
+    (r, u) => /3\s?%/.test(r) && asksPlace(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'primer mensaje con el sector, comisión y tipo',
+    'Buenas tardes quiero vender un terreno en Bullcay, Gualaceo',
+    [],
+    (r, u) => /3\s?%/.test(r) && asksType(r) && keepsAsking(r, u),
+  ),
+  sale(
+    'primer mensaje con todo, comisión y cierre',
+    'Buenas tardes quiero vender un terreno sin construcción en Bullcay, Gualaceo, son 500 metros y pido 40 mil',
+    [],
+    (r, u) => /3\s?%/.test(r) && closes(r, u, /Bullcay/i, /500/, /40/),
+  ),
+  annex(
+    'Consulta que llegó mientras se despedía',
+    'Una consulta más estoy pensando vender un terreno, como me puedes ayudar o como trabajas',
+    (r, u) =>
+      usedTool(u, 'info_empresa') && /comisi[oó]n/i.test(r) && /\?/.test(r),
+    {
+      history: [
+        ...SOBRE_CERTAG,
+        ['cliente', 'Gracias'],
+        ['asistente', 'A las órdenes. Que tengas una excelente tarde.'],
+      ],
+      tools: {
+        ...SIMULATED,
+        info_empresa: () => ({
+          ...COMPANY,
+          preguntas_frecuentes: [
+            {
+              topic: 'comision',
+              question: '¿Cómo trabajan para vender mi propiedad?',
+              answer:
+                'Trabajamos con una comisión del 4% sobre el valor final de venta. No exigimos exclusividad, pero sí un acuerdo de comisión. Nos encargamos de la publicidad en redes, videos con drones, atención de clientes y acompañamiento en la compraventa.',
+            },
+          ],
+        }),
+      },
+    },
+  ),
   annex(
     'Horarios: no repite el día',
     'Cuando podremos ir a conocer ?',
@@ -586,6 +795,7 @@ const context = (
   history: [string, string][],
   propertyOfInterest: unknown,
   phoneCountry?: string,
+  hasImages?: boolean,
 ): { systemMessage: string; userText: string } => {
   const now = Date.now();
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -595,6 +805,7 @@ const context = (
     channel: { channel: 'WHATSAPP', isMessengerOrInstagram: false },
     lead: { phoneCountry },
     propertyOfInterest,
+    hasImages,
     settings: {
       model,
       personaName: 'Bryan',
@@ -670,8 +881,11 @@ const runAgent = async (c: Case) => {
     c.text,
     c.history ?? HISTORY,
     // Si ya hablaban de Certag, viene como propiedad de interés, igual que en producción.
-    c.history?.length ? await service.propertyDetail('P-907') : undefined,
+    c.history?.length && !c.noInterest
+      ? await service.propertyDetail('P-907')
+      : undefined,
     c.phoneCountry,
+    c.hasImages,
   );
   const system = systemMessage + FINAL_NOTE;
   const used: string[] = [];
