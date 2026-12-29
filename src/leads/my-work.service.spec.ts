@@ -67,6 +67,8 @@ function world(
     appts?: unknown[];
     pending?: unknown[];
     events?: unknown[];
+    /** Llamadas prometidas y hechas, de la más reciente a la más antigua. */
+    calls?: unknown[];
   } = {},
 ) {
   const perms = over.perms ?? ['leads.access', 'appointments.access'];
@@ -84,7 +86,11 @@ function world(
         async (_args: { where: Record<string, unknown> }) => over.leads ?? [],
       ),
     },
-    leadEvent: { findMany: jest.fn(async () => over.events ?? []) },
+    leadEvent: {
+      findMany: jest.fn(async ({ where }: { where: { type: { in: string[] } } }) =>
+        where.type.in.includes('llamada_prometida') ? (over.calls ?? []) : (over.events ?? []),
+      ),
+    },
     appointment: {
       findMany: jest.fn(
         async (_args: { where: Record<string, unknown> }) => over.appts ?? [],
@@ -194,6 +200,20 @@ describe('MyWorkService', () => {
   it('un chat pendiente de un lead ya cerrado no aparece', async () => {
     const { service } = world({ pending: [chat('l1', LeadStage.PERDIDO)] });
     expect((await service.overview('u1', NOW)).tasks).toEqual([]);
+  });
+
+  it('llamada prometida: va primero, con su hora, hasta que el asesor diga que ya llamó', async () => {
+    const due = new Date(NOW.getTime() + 10 * 60_000);
+    const lead1 = lead('1', LeadStage.INTERESADO);
+    const promised = { leadId: '1', lead: lead1, type: 'llamada_prometida', detail: { para: due.toISOString(), motivo: 'pide que le llamen' }, createdAt: ago(0.1) };
+    const pending = world({ leads: [lead1], pending: [chat('2')], calls: [promised] });
+    const { tasks } = await pending.service.overview('u1', NOW);
+    expect(tasks.map((t) => `${t.kind}:${t.leadId}`)).toEqual(['LLAMAR:1', 'RESPONDER:2']);
+    expect(tasks[0]).toMatchObject({ key: 'llamada-1', callAt: due, message: 'pide que le llamen' });
+
+    const called = { leadId: '1', lead: lead1, type: 'llamada_hecha', detail: null, createdAt: ago(0.05) };
+    const done = world({ calls: [called, promised] });
+    expect((await done.service.overview('u1', NOW)).tasks).toEqual([]);
   });
 
   it('negociación: siempre en la lista de avance; pregunta solo si lleva 3 días sin respuesta', async () => {
@@ -312,6 +332,13 @@ describe('LeadOutcomeService', () => {
       'usuario:u1',
     );
     expect(leads.update).not.toHaveBeenCalled();
+  });
+
+  it('"ya le llamé" cierra la llamada pendiente; en un lead ajeno, 403', async () => {
+    const { service, core } = make({ stage: LeadStage.INTERESADO });
+    await service.called('l1', 'u1');
+    expect(core.addEvent).toHaveBeenCalledWith('l1', 'llamada_hecha', {}, 'usuario:u1');
+    await expect(service.called('l1', 'u2')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('visita realizada + "ha dicho que sí" pasa a Negociación', async () => {

@@ -7,3 +7,11 @@ node_modules
 .gitignore
 .github
 generated/
+
+.claude
+.agents
+.trae
+docs
+graphify-out
+.graphifyignore
+skills-lock.json

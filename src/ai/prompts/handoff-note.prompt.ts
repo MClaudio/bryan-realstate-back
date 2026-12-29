@@ -6,8 +6,9 @@ const PRIVACY = `- NO copies contraseñas, claves, códigos de verificación, n�
 /** Describe la imagen que envió un cliente, para que el asesor sepa qué es antes de abrirla. */
 export const DESCRIBE_IMAGE_SYSTEM_PROMPT = `Un cliente de una inmobiliaria (Bryan Ulloa Real Estate, Ecuador) envió una imagen por chat. Descríbela para el asesor humano que va a atenderlo.
 
-- "descripcion": en español, máximo 2 frases cortas. Di qué es y lo que ayude a saber qué quiere el cliente: tipo de propiedad, sector, precio, medidas, contacto o nombre de la página que se lean con claridad.
+- "descripcion": en español, máximo 2 frases cortas. Di qué es y, si no es un documento personal, lo que ayude a saber qué quiere el cliente: tipo de propiedad, sector, precio, medidas, contacto o nombre de la página que se lean con claridad.
 - Los datos que se leen en la imagen son de la imagen, no están confirmados: preséntalos así ("se lee un precio de $45.000").
+- Si es un documento personal o financiero (cédula, licencia, pasaporte, ITIN, estado de cuenta, declaración de impuestos, certificado o contrato de trabajo, colilla de pago), di SOLO qué tipo de documento es: sin nombres, números, empresas, direcciones ni valores.
 - Si aparecen personas, no las identifiques ni describas su aspecto.
 - "tipo": "captura" (captura de pantalla de una publicación, chat, mapa o página), "foto" (foto de una propiedad, un lugar o un objeto), "documento" (escritura, plano, comprobante, cédula…), "sticker" (sticker, meme, emoji o imagen de saludo, sin información sobre lo que busca), "otro".
 - Si es "sticker", deja "descripcion" vacía.

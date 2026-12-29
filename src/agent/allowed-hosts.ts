@@ -19,6 +19,7 @@ export const allowedHosts = (): string[] => {
       'maps.app.goo.gl',
       'amazonaws.com',
       'facebook.com',
+      'fb.watch',
       'instagram.com',
       'tiktok.com',
       'youtube.com',

@@ -12,6 +12,8 @@ import {
   IsString,
   IsUUID,
   Length,
+  Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -40,10 +42,27 @@ export class SearchPropertiesDto extends AgentBaseDto {
   @IsOptional() @IsString() @MaxLength(120) sector?: string;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) precioMax?: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) precioMin?: number;
+  /** "precio" = primero las más económicas. Cualquier otro valor se ignora. */
+  @IsOptional() @Transform(({ value }) => (value === 'precio' ? value : undefined)) @IsIn(['precio']) orden?: 'precio';
 }
 
 export class PropertyDetailDto extends AgentBaseDto {
   @IsString() @Length(1, 40) codigo!: string;
+}
+
+export class MediaRequestDto extends AgentBaseDto {
+  @IsString() @Length(1, 40) codigo!: string;
+  @IsIn(['fotos', 'video']) tipo!: 'fotos' | 'video';
+}
+
+export class MediaPhotoDto extends AgentBaseDto {
+  @IsInt() @Min(0) @Max(20) index!: number;
+}
+
+export class MediaSentDto extends MediaPhotoDto {
+  /** Id del mensaje en Chatwoot o Evolution. Vacío = la foto no salió. */
+  @IsOptional() @Transform(({ value }) => (value === null || value === undefined ? undefined : String(value))) @IsString() @MaxLength(200)
+  messageId?: string;
 }
 
 export class CompanyInfoDto extends AgentBaseDto {
@@ -90,11 +109,25 @@ export class HandoffDto extends AgentBaseDto {
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() sinRespuesta?: boolean;
   /** true = quiere vender su propiedad: el asistente queda en espera hasta que el equipo lo reactive. */
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() quiereVender?: boolean;
+  /** true = dio un valor concreto por una propiedad: no se le responde y el asistente queda en espera. */
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() ofertaConcreta?: boolean;
 }
 
 /** Aviso al asesor sin pausar el bot (antes de compartir su número). */
 export class NotifyAdvisorDto extends AgentBaseDto {
   @IsString() @Length(3, 300) motivo!: string;
+}
+
+/** El cliente pide que le llamen. */
+export class CallRequestDto extends AgentBaseDto {
+  @Truncate(300) @IsString() @Length(3, 300) motivo!: string;
+}
+
+/** El cliente aceptó que se le escriba otro día. */
+export class ScheduleFollowupDto extends AgentBaseDto {
+  /** AAAA-MM-DD */
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) fecha!: string;
+  @IsUUID() evidenceMessageId!: string;
 }
 
 export class AvailabilityDto extends AgentBaseDto {

@@ -210,14 +210,15 @@ export const splitMessages = (text: string): string[] => {
       continue;
     }
     let current = '';
-    for (const sentence of p.split(/(?<=[.!?])\s+/)) {
-      if (
-        (current + ' ' + sentence).trim().length > MAX_MESSAGE_CHARS &&
-        current
-      ) {
-        chunks.push(current.trim());
-        current = sentence;
-      } else current = `${current} ${sentence}`;
+    // Se corta entre líneas u oraciones; una lista conserva un elemento por línea.
+    for (const line of p.split('\n')) {
+      line.split(/(?<=[.!?])\s+/).forEach((sentence, i) => {
+        const joined = `${current}${i ? ' ' : '\n'}${sentence}`.trim();
+        if (joined.length > MAX_MESSAGE_CHARS && current) {
+          chunks.push(current.trim());
+          current = sentence;
+        } else current = joined;
+      });
     }
     if (current.trim()) chunks.push(current.trim());
   }

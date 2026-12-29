@@ -109,6 +109,25 @@ describe('AgentCalendarService.book: propiedad de la cita', () => {
     );
   });
 
+  it('la confirmación dice el día como en una conversación', async () => {
+    const { service } = make('01');
+    // "Ahora" es sábado 28-nov: el lunes 30 es de la próxima semana.
+    await expect(service.book(claims, { inicio })).resolves.toMatchObject({
+      cita: { cuando: 'la próxima semana el día lunes a las 09:00 a. m.' },
+    });
+  });
+
+  it('los horarios se ofrecen sin la fecha y conservan el inicio exacto', async () => {
+    const { service } = make('01');
+    const res = await service.availability(claims, '2026-11-30');
+    expect(res.opciones[0]).toEqual({
+      inicio,
+      texto: 'la próxima semana el día lunes a las 09:00 a. m.',
+    });
+    expect(res.opciones).toHaveLength(3);
+    for (const o of res.opciones) expect(o.texto).not.toMatch(/noviembre/);
+  });
+
   it('propiedad vendida: no se agenda, ni como "por confirmar"', async () => {
     const { service, tools } = make('02');
     await expect(service.book(claims, { inicio })).resolves.toMatchObject({

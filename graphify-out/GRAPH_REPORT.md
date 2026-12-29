@@ -1,16 +1,16 @@
-# Graph Report - backend  (2026-12-23)
+# Graph Report - backend  (2026-12-29)
 
 ## Corpus Check
-- 475 files · ~250,170 words
+- 410 files · ~202,411 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 3506 nodes · 7297 edges · 320 communities (174 shown, 146 thin omitted)
-- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 26 edges (avg confidence: 0.75)
+- 3262 nodes · 7638 edges · 226 communities (155 shown, 71 thin omitted)
+- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 32 edges (avg confidence: 0.75)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e1d443b0`
+- Built from commit: `9a12860c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -149,14 +149,19 @@
 - CockroachDB Setup
 - README.md
 - ClientCriteriaAiService
+- .update
 - CockroachDB Setup
 - client-criteria-ai.service.ts
 - ReplyAuditorAiService
+- leads.service.spec.ts
 - IntegrationsController
+- @aws-sdk/s3-request-presigner
+- jest
 - PushSubscribeDto
 - NestJS Best Practices
 - SendAlertDto
 - exclude
+- @nestjs/cli
 - env.validation.ts
 - RecommendationsQueueService
 - NestJS Best Practices
@@ -171,81 +176,35 @@
 - compilerOptions
 - 4. Security
 - nest-cli.json
+- supertest
 - google-auth.module.ts
+- ts-node
 - 4. Security
 - NestJS Best Practices
-- 5. Performance
-- 8. API Design
-- 9. Microservices
+- google-auth.module.ts
+- .resolve
+- @types/passport-jwt
 - isFallbackMessage
 - SaveBalanceDto
+- appointment-reminders.service.spec.ts
 - RedisLifecycle
-- NestJS Best Practices
-- 5. Performance
-- 8. API Design
-- 9. Microservices
-- 10. DevOps & Deployment
-- 3. Error Handling
-- 6. Testing
-- 7. Database & ORM
+- lead-followups.service.spec.ts
+- agent-media.controller.spec.ts
+- appointment-advisor-notices.service.spec.ts
+- N8nModule
+- ProfilesModule
+- social-posts.module.ts
+- bcrypt
+- eslint
 - update-auth.dto.ts
 - update-file.dto.ts
 - GoogleAuthCodeDto
-- 10. DevOps & Deployment
-- 3. Error Handling
-- 6. Testing
-- 7. Database & ORM
-- Implement Health Checks for Microservices
 - google-calendar.service.ts
 - RangeQuery
-- ProfilesModule
 - RedisModule
-- Implement Health Checks for Microservices
-- api-use-dto-serialization.md
-- api-use-interceptors.md
-- api-use-pipes.md
-- api-versioning.md
-- arch-avoid-circular-deps.md
-- arch-feature-modules.md
-- arch-module-sharing.md
-- arch-single-responsibility.md
-- arch-use-events.md
-- arch-use-repository-pattern.md
-- db-avoid-n-plus-one.md
-- db-use-migrations.md
-- db-use-transactions.md
-- devops-graceful-shutdown.md
-- devops-use-config-module.md
-- devops-use-logging.md
-- di-avoid-service-locator.md
-- di-interface-segregation.md
-- di-liskov-substitution.md
-- di-prefer-constructor-injection.md
-- di-scope-awareness.md
-- error-handle-async-errors.md
-- error-throw-http-exceptions.md
-- error-use-exception-filters.md
-- micro-use-patterns.md
-- micro-use-queues.md
-- perf-async-hooks.md
-- perf-lazy-loading.md
-- perf-optimize-database.md
-- perf-use-caching.md
-- security-auth-jwt.md
-- security-rate-limiting.md
-- security-sanitize-output.md
-- security-use-guards.md
-- security-validate-all-input.md
-- _template.md
-- test-e2e-supertest.md
-- test-mock-external-services.md
-- test-use-testing-module.md
-- build.sh
-- @aws-sdk/client-s3
 - @aws-sdk/lib-storage
 - bullmq
 - class-transformer
-- class-validator
 - eslint-plugin-prettier
 - globals
 - googleapis
@@ -253,39 +212,25 @@
 - libphonenumber-js
 - @nestjs/common
 - @nestjs/config
-- @nestjs/jwt
 - @nestjs/mapped-types
-- @nestjs/passport
-- @nestjs/platform-express
 - @nestjs/platform-socket.io
 - @nestjs/schedule
 - @nestjs/testing
 - @nestjs/throttler
-- @nestjs/websockets
 - nodemailer
 - openai
 - passport
 - pdfkit
 - pg
 - @prisma/adapter-pg
-- @prisma/client
-- reflect-metadata
 - rxjs
 - sharp
 - socket.io
-- @types/jsonwebtoken
 - @types/multer
 - @types/nodemailer
 - @types/uuid
-- uuid
-- source-map-support
 - ts-jest
-- tsx
-- @types/bcrypt
 - @types/jest
-- @types/node
-- @types/supertest
-- typescript
 - typescript-eslint
 - auth.entity.ts
 - client.entity.ts
@@ -293,95 +238,55 @@
 - file.entity.ts
 - property.entity.ts
 - user.entity.ts
-- api-use-dto-serialization.md
-- api-use-interceptors.md
-- api-use-pipes.md
-- api-versioning.md
-- arch-avoid-circular-deps.md
-- arch-feature-modules.md
-- arch-module-sharing.md
-- arch-single-responsibility.md
-- arch-use-events.md
-- arch-use-repository-pattern.md
-- db-avoid-n-plus-one.md
-- db-use-migrations.md
-- db-use-transactions.md
-- devops-graceful-shutdown.md
-- devops-use-config-module.md
-- devops-use-logging.md
-- di-avoid-service-locator.md
-- di-interface-segregation.md
-- di-liskov-substitution.md
-- di-prefer-constructor-injection.md
-- di-scope-awareness.md
-- error-handle-async-errors.md
-- error-throw-http-exceptions.md
-- error-use-exception-filters.md
-- micro-use-patterns.md
-- micro-use-queues.md
-- perf-async-hooks.md
-- perf-lazy-loading.md
-- perf-optimize-database.md
-- perf-use-caching.md
-- security-auth-jwt.md
-- security-rate-limiting.md
-- security-sanitize-output.md
-- security-use-guards.md
-- security-validate-all-input.md
-- _template.md
-- test-e2e-supertest.md
-- test-mock-external-services.md
-- test-use-testing-module.md
-- build.sh
 
 ## God Nodes (most connected - your core abstractions)
-1. `PrismaService` - 132 edges
-2. `RequirePermission()` - 132 edges
-3. `Post` - 61 edges
-4. `Req` - 44 edges
-5. `CaptureCoreService` - 40 edges
-6. `AgentToolsService` - 33 edges
-7. `FilesService` - 33 edges
-8. `toE164()` - 31 edges
-9. `PermissionsGuard` - 30 edges
-10. `JwtAuthGuard` - 29 edges
+1. `PrismaService` - 146 edges
+2. `RequirePermission()` - 142 edges
+3. `Post` - 70 edges
+4. `Req` - 55 edges
+5. `CaptureCoreService` - 51 edges
+6. `ConversationClaims` - 38 edges
+7. `AgentToolsService` - 35 edges
+8. `toE164()` - 34 edges
+9. `FilesService` - 33 edges
+10. `PermissionsGuard` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `setup()` --indirect_call--> `row()`  [INFERRED]
   src/google-calendar/appointment-google-sync.service.spec.ts → scripts/eval-agent-place.ts
 - `searchByPlace()` --indirect_call--> `row()`  [INFERRED]
   src/agent/place-search.ts → scripts/eval-agent-place.ts
-- `humanQueueRows()` --references--> `prisma`  [EXTRACTED]
-  src/leads/human-queue.ts → package.json
 - `main()` --calls--> `safeHandoffReply()`  [EXTRACTED]
   scripts/eval-reply-auditor.ts → src/agent/reply-audit.service.ts
 - `main()` --calls--> `detectHints()`  [EXTRACTED]
+  scripts/eval-reply-auditor.ts → src/agent/reply-validator.ts
+- `main()` --calls--> `flattenFacts()`  [EXTRACTED]
   scripts/eval-reply-auditor.ts → src/agent/reply-validator.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (320 total, 146 thin omitted)
+## Communities (226 total, 71 thin omitted)
 
 ### Community 0 - "property-alerts.service.ts"
-Cohesion: 0.08
-Nodes (23): ALERT_BUTTONS, AlertFacts, buildAlertFacts(), factsHash(), fallbackAlertText(), m2(), renderAlertPreview(), toTemplateVariable() (+15 more)
+Cohesion: 0.06
+Nodes (32): POOR_QUALITY, whatsappQualityIsPoor(), ALERT_BUTTONS, AlertFacts, buildAlertFacts(), factsHash(), fallbackAlertText(), m2() (+24 more)
 
 ### Community 1 - "sale-processes.service.ts"
-Cohesion: 0.08
-Nodes (33): IsBoolean, IsEnum, IsNumber, IsOptional, IsString, MaxLength, Min, UpdatePaymentMethodDto (+25 more)
+Cohesion: 0.16
+Nodes (11): SaleProcessesController, Body, Controller, Get, Param, Patch, UseGuards, SaleProcessesService (+3 more)
 
 ### Community 2 - "ProfilesService"
-Cohesion: 0.07
-Nodes (26): CreateProfileDto, IsBoolean, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, UpdateProfileDto (+18 more)
+Cohesion: 0.08
+Nodes (22): CreateProfileDto, IsBoolean, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, UpdateProfileDto (+14 more)
 
 ### Community 3 - "PrismaService"
-Cohesion: 0.07
-Nodes (20): GoogleConnectionState, humanQueueRows(), CreateNotificationInput, NotificationsService, Injectable, PushPayload, PushSubscriptionInput, config() (+12 more)
+Cohesion: 0.10
+Nodes (18): AddMessageInput, EnsureLeadInput, PauseReason, STAGE_LABEL, UpsertIdentityInput, ContactGuardService, Injectable, EvolutionRoute (+10 more)
 
 ### Community 4 - "leads.service.ts"
-Cohesion: 0.06
-Nodes (38): Header, ConvertLeadDto, ListLeadsQuery, IsBoolean, IsEmail, IsEnum, IsIn, IsInt (+30 more)
+Cohesion: 0.16
+Nodes (18): ConvertLeadDto, ListLeadsQuery, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsISO8601 (+10 more)
 
 ### Community 5 - "CreateProcessDto"
 Cohesion: 0.08
@@ -389,51 +294,51 @@ Nodes (26): CreateProcessDto, ExpenseDto, IsArray, IsEnum, IsNotEmpty, IsNumber,
 
 ### Community 6 - "agent-tools.controller.ts"
 Cohesion: 0.15
-Nodes (36): IsDefined, req, PROFILE_FIELDS, AgentBaseDto, AlertsPreferenceDto, AvailabilityDto, BookAppointmentDto, CompanyInfoDto (+28 more)
+Nodes (40): req, AgentBaseDto, AlertsPreferenceDto, AvailabilityDto, BookAppointmentDto, CallRequestDto, CompanyInfoDto, ContactRestrictionDto (+32 more)
 
 ### Community 7 - "sync-contacts.service.ts"
-Cohesion: 0.15
-Nodes (15): ParsedContact, ExclusionService, Injectable, ExistingClientIndex, hasEnoughDigitsForAi(), PreviewCandidate, SyncContactsService, Injectable (+7 more)
+Cohesion: 0.09
+Nodes (27): ParsedContact, RawContactInput, GoogleContactSelectionDto, IsArray, IsOptional, IsString, GoogleToDbSyncDto, IsArray (+19 more)
 
 ### Community 8 - "evolution.processor.ts"
-Cohesion: 0.07
-Nodes (29): AddMessageInput, CLOSED_STAGES, EnsureLeadInput, PauseReason, identity, STAGE_LABEL, UpsertIdentityInput, ContactGuardService (+21 more)
+Cohesion: 0.22
+Nodes (7): fmt(), norm(), OutreachRepliesService, OutreachReplyKind, lead, makeWorld(), Injectable
 
 ### Community 9 - "upload-policy.ts"
 Cohesion: 0.24
 Nodes (10): AppModule, Module, allowedOrigins(), corsOrigin(), isOriginAllowed(), prod, bootstrap(), parseIntegerMs() (+2 more)
 
 ### Community 10 - "permissions.guard.ts"
-Cohesion: 0.18
-Nodes (15): JwtAuthGuard, Injectable, tmpDir, AuthedRequest, AuthReq, AuthenticatedRequest, PermissionsGuard, Injectable (+7 more)
+Cohesion: 0.14
+Nodes (19): JwtAuthGuard, Injectable, tmpDir, AuthReq, AuthedRequest, AuthReq, AuthenticatedRequest, PermissionsGuard (+11 more)
 
 ### Community 11 - "client-criteria.service.ts"
-Cohesion: 0.19
-Nodes (17): ClientSource, criteriaHashOf(), ExtractionSummary, FEATURES, INTENTS, mergeAiCriteria(), PROPERTY_TYPES, SERVICES (+9 more)
+Cohesion: 0.10
+Nodes (25): ClientCriteriaAiService, Inject, Injectable, ClientCriteriaService, ClientSource, criteriaHashOf(), ExtractionSummary, FEATURES (+17 more)
 
 ### Community 12 - "app.module.ts"
 Cohesion: 0.14
-Nodes (21): BlacklistModule, Module, ConfigurationsModule, Module, DashboardModule, Module, FilesModule, Module (+13 more)
+Nodes (19): BlacklistModule, Module, ConfigurationsModule, Module, DashboardModule, Module, FilesModule, Module (+11 more)
 
 ### Community 13 - "OpenAiUsageService"
 Cohesion: 0.11
 Nodes (15): AiController, Body, Controller, Get, Put, Query, UseGuards, costsErrorMessage() (+7 more)
 
 ### Community 14 - "criteria-parser.ts"
-Cohesion: 0.14
+Cohesion: 0.12
 Nodes (31): expandAreaThousands(), HOUSE, LAND, MoneyHit, parseArea(), parseClientCriteria(), parseFeatures(), parseIntent() (+23 more)
 
 ### Community 15 - "reply-validator.ts"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (29): AgentIntent, ALLOWED_INTENTS, BOOKING_CLAIMS, BOOKING_INTENTS, bookingIntent(), claimsBooking(), CODE_PATTERNS, CODE_TOKEN (+21 more)
 
 ### Community 16 - "CaptureCoreService"
-Cohesion: 0.09
-Nodes (12): Inject, Optional, CaptureCoreService, Injectable, EvolutionProcessor, guard, lines, Inject (+4 more)
+Cohesion: 0.13
+Nodes (20): EvolutionMessageDataDto, InboundEvolutionDto, OutboundEvolutionMessageDto, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional (+12 more)
 
 ### Community 17 - "agent-calendar.service.ts"
-Cohesion: 0.18
-Nodes (16): AgentCalendarService, blockedByClient(), Busy, clashes(), ClientPrefs, ecParts(), ecToUtc(), fmt() (+8 more)
+Cohesion: 0.12
+Nodes (20): AgentCalendarService, blockedByClient(), Busy, clashes(), ClientPrefs, ecParts(), ecToUtc(), fmt() (+12 more)
 
 ### Community 18 - "blacklist.controller.ts"
 Cohesion: 0.12
@@ -444,24 +349,24 @@ Cohesion: 0.08
 Nodes (8): SyncContactsController, Body, Controller, Delete, Get, Query, UseGuards, GooglePreviewResponse
 
 ### Community 20 - "PropertyInterestsController"
-Cohesion: 0.07
+Cohesion: 0.08
 Nodes (23): IsDateString, CreatePropertyInterestDto, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, UpdatePropertyInterestDto (+15 more)
 
 ### Community 21 - "property-description-ai.service.ts"
-Cohesion: 0.25
-Nodes (13): PROPERTY_DESCRIPTION_SCHEMA, PROPERTY_DESCRIPTION_SYSTEM_PROMPT, PropertyDescriptions, SPELLED_NUMBERS, asMultilineText(), isKnownNumber(), numericVariants(), stripAccents() (+5 more)
+Cohesion: 0.12
+Nodes (25): INTEREST_START_WORDS, RawAiOutput, buildContactParserSystemPrompt(), CONTACT_PARSER_SCHEMA, PROPERTY_DESCRIPTION_SCHEMA, PROPERTY_DESCRIPTION_SYSTEM_PROMPT, PropertyDescriptions, PropertyDescriptionSource (+17 more)
 
 ### Community 22 - "agent-tools.service.ts"
-Cohesion: 0.15
-Nodes (23): PropertySearchResult, PublicProperty, SaveLeadDataInput, SIMILAR_TYPES, claims, UNAVAILABLE_PROPERTY, appendAssistantNote(), asList() (+15 more)
+Cohesion: 0.13
+Nodes (25): percentLabel(), PropertySearchResult, PublicProperty, SaveLeadDataInput, SIMILAR_TYPES, claims, UNAVAILABLE_PROPERTY, appendAssistantNote() (+17 more)
 
 ### Community 23 - "EvolutionApiService"
-Cohesion: 0.08
-Nodes (20): Inject, IncomingImagesService, Media, PendingMessage, Injectable, m(), errorMessage(), EvolutionApiService (+12 more)
+Cohesion: 0.06
+Nodes (32): IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches (+24 more)
 
 ### Community 24 - "appointment-reminders.service.ts"
-Cohesion: 0.06
-Nodes (31): AppointmentAdvisorNoticesService, NOW, Cron, Injectable, AppointmentRemindersService, baseAppt(), ec(), NOW (+23 more)
+Cohesion: 0.08
+Nodes (31): AppointmentRemindersService, ApptRow, ReminderRunResult, resolveReminderLine(), baseAppt(), ec(), NOW, WorldOpts (+23 more)
 
 ### Community 25 - "chatwoot.processor.ts"
 Cohesion: 0.16
@@ -469,7 +374,7 @@ Nodes (7): build(), chatwootBotPaused(), ChatwootProcessor, STATUS, Injectable, 
 
 ### Community 26 - "shared-post.service.ts"
 Cohesion: 0.17
-Nodes (18): Candidate, Match, RecentPost, SHARE_TYPES, SharedPost, SharedPostInput, sharedPostNote(), SharedPostService (+10 more)
+Nodes (17): Candidate, Match, RecentPost, SHARE_TYPES, SharedPost, SharedPostInput, SharedPostService, keys() (+9 more)
 
 ### Community 27 - "property-checklist.service.ts"
 Cohesion: 0.10
@@ -480,51 +385,51 @@ Cohesion: 0.09
 Nodes (18): RateMatchDto, IsEnum, IsOptional, IsString, MaxLength, ValidateIf, RecommendationsController, Body (+10 more)
 
 ### Community 29 - "N8nClientService"
-Cohesion: 0.15
-Nodes (8): N8nCallResult, N8nClientService, N8nFlow, Injectable, Bre11Result, Bre13Result, MetaCommentData, PropertyForDm
+Cohesion: 0.06
+Nodes (30): Inject, GoogleConnectionState, Injectable, WhatsappLinesService, AttentionFacts, AttentionKind, attentionOf(), LeadAttention (+22 more)
 
 ### Community 30 - "Post"
-Cohesion: 0.20
-Nodes (10): AgentToolsController, blockReasonKey(), Req, silentKey(), Body, Controller, HttpCode, UseGuards (+2 more)
+Cohesion: 0.12
+Nodes (24): endOfEcuadorDay(), latest(), LeadFacts, leadTask(), olderThan(), processMovedAt(), ProcessRow, processSummary() (+16 more)
 
 ### Community 31 - "AgentToolsService"
-Cohesion: 0.17
-Nodes (7): AgentToolsService, parseType(), toPublic(), toUnavailable(), Injectable, ConversationClaims, describeWeeklyHours()
+Cohesion: 0.15
+Nodes (8): AgentToolsService, parseType(), presentDirectly(), searchOrder(), toPublic(), toUnavailable(), Injectable, HoldReason
 
 ### Community 32 - "appointment-advisor-notices.service.ts"
-Cohesion: 0.13
-Nodes (18): bullcay, Call, Case, CASES, CITIES, client, context(), flow (+10 more)
+Cohesion: 0.09
+Nodes (12): Inject, Inject, CaptureCoreService, CLOSED_STAGES, identity, Injectable, agentLockKey(), EvolutionProcessor (+4 more)
 
 ### Community 33 - "contact-ai-parser.service.ts"
-Cohesion: 0.10
-Nodes (10): ContactAiParserService, INTEREST_START_WORDS, RawAiOutput, RawContactInput, joseInput, Inject, Injectable, buildContactParserSystemPrompt() (+2 more)
+Cohesion: 0.13
+Nodes (4): ContactAiParserService, joseInput, Inject, Injectable
 
 ### Community 34 - "comment.processor.ts"
-Cohesion: 0.14
-Nodes (21): DEFAULT_PUBLIC_REPLIES, DEFAULT_TIKTOK_REPLIES, DM_VARIABLES, DmProperty, firstName(), joinList(), m2(), pickVariant() (+13 more)
+Cohesion: 0.12
+Nodes (12): SocialPostsController, Body, Controller, Delete, Get, Param, Patch, Put (+4 more)
 
 ### Community 35 - "match-engine.service.ts"
-Cohesion: 0.13
-Nodes (17): row(), criteriaFromRow(), firstAreaInText(), clientMatchHash(), emptySummary(), MatchEngineService, minutesToCenterInText(), positive() (+9 more)
+Cohesion: 0.16
+Nodes (15): row(), criteriaFromRow(), firstAreaInText(), clientMatchHash(), emptySummary(), MatchEngineService, minutesToCenterInText(), positive() (+7 more)
 
 ### Community 36 - "match-rules.ts"
-Cohesion: 0.11
-Nodes (23): FEATURE_PATTERNS, SERVICE_PATTERNS, USE_PATTERNS, ClientCriteriaData, ParseResult, PropertyMatchData, evaluateMatch(), LAND_TYPES (+15 more)
+Cohesion: 0.12
+Nodes (21): FEATURE_PATTERNS, SERVICE_PATTERNS, USE_PATTERNS, PropertyMatchData, evaluateMatch(), LAND_TYPES, MatchResult, placeMatches() (+13 more)
 
 ### Community 37 - "users.controller.ts"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (19): ChangePasswordDto, IsNotEmpty, IsOptional, IsString, MinLength, CreateUserDto, IsEmail, IsEnum (+11 more)
 
 ### Community 38 - "reply-auditor-ai.service.ts"
-Cohesion: 0.14
-Nodes (9): AUDIT_RULES, AUDIT_SCHEMA, AuditVerdict, HANDOFF_SCHEMA, HandoffMessageInput, ReplyAuditInput, ReplyAuditResult, input (+1 more)
+Cohesion: 0.09
+Nodes (12): AiConfig, make(), property, AUDIT_RULES, AUDIT_SCHEMA, AuditVerdict, HANDOFF_SCHEMA, HandoffMessageInput (+4 more)
 
 ### Community 39 - "recommendations.module.ts"
-Cohesion: 0.28
-Nodes (8): AiModule, Module, PropertyAlertsModule, Module, RecommendationsModule, Module, SyncContactsModule, Module
+Cohesion: 0.08
+Nodes (26): CreditInstitutionsController, req, Body, Controller, Delete, Get, Param, Patch (+18 more)
 
 ### Community 40 - "FilesService"
-Cohesion: 0.14
+Cohesion: 0.12
 Nodes (11): notDeleted, FilesService, parseIntegerMb(), parseIntegerMs(), Injectable, PublicFilesController, Controller, Get (+3 more)
 
 ### Community 41 - "PropertiesController"
@@ -536,32 +441,32 @@ Cohesion: 0.08
 Nodes (23): compilerOptions, allowSyntheticDefaultImports, baseUrl, declaration, emitDecoratorMetadata, esModuleInterop, experimentalDecorators, forceConsistentCasingInFileNames (+15 more)
 
 ### Community 43 - "Deploy sin build en la VPS: GitHub Actions + GHCR + EasyPanel"
-Cohesion: 0.09
-Nodes (21): 1. Dockerfile multi-stage, 2. Workflow de GitHub Actions, 3. Configuración manual en EasyPanel (una sola vez por servicio), 4. Checklist de verificación, Aplicando las mismas reglas aprendidas, Arquitectura, Checklist específico Django antes de dar por bueno el deploy, Deploy sin build en la VPS: GitHub Actions + GHCR + EasyPanel (+13 more)
+Cohesion: 0.20
+Nodes (10): 1. Dockerfile multi-stage, 2. Workflow de GitHub Actions, 3. Configuración manual en EasyPanel (una sola vez por servicio), 4. Checklist de verificación, Arquitectura, Deploy sin build en la VPS: GitHub Actions + GHCR + EasyPanel, Detalles importantes, Problema que resuelve (+2 more)
 
 ### Community 44 - "devDependencies"
 Cohesion: 0.09
-Nodes (23): dotenv, eslint, eslint-config-prettier, @eslint/eslintrc, jest, @nestjs/cli, @nestjs/schematics, devDependencies (+15 more)
+Nodes (23): dotenv, eslint, @eslint/eslintrc, @eslint/js, @nestjs/schematics, devDependencies, dotenv, eslint (+15 more)
 
 ### Community 45 - "agent-dispatch.service.ts"
-Cohesion: 0.19
-Nodes (8): conversationSecret(), ConversationTokenGuard, Injectable, signConversationToken(), verifyConversationToken(), Msg, silencedMessageIds(), splitPending()
+Cohesion: 0.13
+Nodes (23): DEBOUNCE_MS, conversationSecret(), ConversationTokenGuard, Injectable, signConversationToken(), verifyConversationToken(), Msg, silencedMessageIds() (+15 more)
 
 ### Community 46 - "auth.module.ts"
-Cohesion: 0.12
-Nodes (13): AuthModule, Module, JwtStrategy, active, config, Injectable, SessionClaims, TokensModule (+5 more)
+Cohesion: 0.22
+Nodes (4): JwtStrategy, Injectable, Injectable, UsersService
 
 ### Community 47 - "GoogleAuthService"
 Cohesion: 0.16
 Nodes (4): GoogleAuthService, OAuth2Client, REQUIRED_GOOGLE_SCOPES, Injectable
 
 ### Community 48 - "NotificationsController"
-Cohesion: 0.11
-Nodes (10): Headers, NotificationsController, Body, Controller, Delete, Get, Param, Patch (+2 more)
+Cohesion: 0.23
+Nodes (13): computeProgress(), isStageComplete(), MANUAL_STAGES, newSaleProcessCreate, STAGE_FIELDS, STAGE_LABELS, STAGE_ORDER, stageHasData() (+5 more)
 
 ### Community 49 - "advisor-calendar-tool.service.ts"
-Cohesion: 0.13
-Nodes (22): addDays(), AdvisorCalendarService, EC_LOCALE_OPTS, ecDayStartMs(), ecYmd(), hora(), ListCalendarInput, resolveTargetDay() (+14 more)
+Cohesion: 0.19
+Nodes (18): addDays(), EC_LOCALE_OPTS, ecDayStartMs(), ecYmd(), hora(), ListCalendarInput, resolveTargetDay(), Busy (+10 more)
 
 ### Community 50 - "UpdateAgentSettingsDto"
 Cohesion: 0.15
@@ -572,159 +477,151 @@ Cohesion: 0.14
 Nodes (13): area(), buildProposalPdf(), COLORS, mapLimit(), money(), parseServices(), PROPERTY_TYPE_LABELS, PropertyProposalService (+5 more)
 
 ### Community 52 - "RequirePermission"
-Cohesion: 0.16
-Nodes (10): HandoffNoteAiService, IMAGE_SCHEMA, ImageDescription, oneLine(), SUMMARY_SCHEMA, TranscriptLine, Inject, Injectable (+2 more)
+Cohesion: 0.10
+Nodes (16): IncomingImagesService, Media, PendingMessage, SUPPORTED, Injectable, HandoffNoteAiService, IMAGE_SCHEMA, ImageDescription (+8 more)
 
 ### Community 53 - "clients.service.ts"
-Cohesion: 0.16
-Nodes (13): IsDate, CreateClientDto, IsBoolean, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString (+5 more)
+Cohesion: 0.09
+Nodes (26): CallResult, LeadRow, AgentSkipReason, DAY_NAMES, DEFAULT_VISIT_HOURS, ecuadorWallClock(), isWithinSchedule(), toMinutes() (+18 more)
 
 ### Community 54 - "lead-capture.module.ts"
-Cohesion: 0.13
-Nodes (18): AdvisorModule, Module, AgentModule, Module, ClientsModule, Module, GoogleCalendarModule, Module (+10 more)
+Cohesion: 0.18
+Nodes (11): AgentToolsController, blockReasonKey(), Req, silentKey(), Body, Controller, HttpCode, UseGuards (+3 more)
 
 ### Community 55 - "lead-followups.service.ts"
-Cohesion: 0.06
-Nodes (39): AgentDispatchService, DEBOUNCE_MS, Injectable, ContactPreferences, agentLockKey(), AgentSkipReason, ClientFlowService, Injectable (+31 more)
+Cohesion: 0.20
+Nodes (10): AuthController, Body, Controller, Get, HttpCode, UseGuards, ForgotPasswordDto, IsEmail (+2 more)
 
 ### Community 56 - "UsersController"
-Cohesion: 0.11
-Nodes (12): TokensService, Injectable, Body, Controller, Delete, Get, Param, Patch (+4 more)
+Cohesion: 0.15
+Nodes (8): Body, Controller, Delete, Get, Param, Patch, UseGuards, UsersController
 
 ### Community 57 - "reply-audit.service.ts"
 Cohesion: 0.12
-Nodes (15): allowedHosts(), BLOCK_REASONS, describeBlock(), HandoffContext, NO_ESCALATION, ReplyAuditOutcome, ReplyAuditService, RULE_NAMES (+7 more)
+Nodes (17): allowedHosts(), fallbackText(), isFallbackMessage(), normalize(), BLOCK_REASONS, describeBlock(), HandoffContext, NO_ESCALATION (+9 more)
 
 ### Community 58 - ".send"
-Cohesion: 0.26
-Nodes (7): SUPPORTED, captionOf(), clean(), ImageAttachment, imageNote(), imagesOf(), messageTextForAgent()
+Cohesion: 0.19
+Nodes (10): LoginDto, IsNotEmpty, IsString, RefreshTokenDto, IsNotEmpty, IsString, ResetPasswordDto, IsNotEmpty (+2 more)
 
 ### Community 59 - "social-posts.controller.ts"
-Cohesion: 0.27
-Nodes (17): CreateSocialPostDto, ListSocialPostsQuery, PropertyKeywordsDto, TestMatchDto, ArrayMaxSize, IsArray, IsBoolean, IsEnum (+9 more)
+Cohesion: 0.21
+Nodes (10): AdvisorModule, Module, ClientsModule, Module, GoogleCalendarModule, Module, InternalModule, Module (+2 more)
 
 ### Community 60 - "auth.service.ts"
-Cohesion: 0.06
-Nodes (27): AuthController, Body, Controller, Get, HttpCode, UseGuards, AuthService, Injectable (+19 more)
+Cohesion: 0.17
+Nodes (5): AuthService, Injectable, refreshSecret(), TokensService, Injectable
 
 ### Community 61 - "ClientsService"
-Cohesion: 0.18
-Nodes (11): GoogleContactSelectionDto, IsArray, IsOptional, IsString, GoogleToDbSyncDto, IsArray, IsBoolean, IsOptional (+3 more)
+Cohesion: 0.23
+Nodes (9): AuthModule, Module, SessionClaims, TokensModule, TokenSubject, TokenType, Module, Module (+1 more)
 
 ### Community 62 - "keyword-matcher.service.ts"
-Cohesion: 0.10
-Nodes (16): AlertRepliesService, AlertReplyKind, AlertReplyResult, ANSWERABLE, OPT_OUT_TEXT, lead, makeWorld(), Injectable (+8 more)
+Cohesion: 0.09
+Nodes (19): PendingPhotos, AlertRepliesService, AlertReplyKind, AlertReplyResult, ANSWERABLE, OPT_OUT_TEXT, lead, makeWorld() (+11 more)
 
 ### Community 63 - "properties.service.ts"
 Cohesion: 0.18
 Nodes (9): GeneratePropertyDescriptionsDto, IsArray, IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Transform (+1 more)
 
 ### Community 64 - "RecommendationNotifierService"
-Cohesion: 0.16
-Nodes (6): RecomputeSummary, RecommendationNotifierService, Injectable, RecommendationsSchedulerService, SyncSummary, Injectable
+Cohesion: 0.32
+Nodes (3): Cron, GoogleCalendarService, Injectable
 
 ### Community 65 - "AgentSettingsController"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (11): AgentSettingsController, Body, Controller, Delete, Get, Param, Patch, Query (+3 more)
 
 ### Community 66 - ".uploadFile"
-Cohesion: 0.13
+Cohesion: 0.18
 Nodes (9): FilesController, Body, Controller, Delete, Get, Param, UseGuards, UploadedFile (+1 more)
 
 ### Community 67 - "internal-auth.guard.ts"
-Cohesion: 0.06
-Nodes (39): InboundHandler, InboundQueueService, Injectable, IntegrationEventsService, RecordEventInput, RecordEventResult, Injectable, InternalAuthGuard (+31 more)
+Cohesion: 0.17
+Nodes (16): AgentModule, Module, AiModule, Module, LeadCaptureModule, Module, NotificationsModule, Module (+8 more)
 
 ### Community 68 - "appointments.service.ts"
-Cohesion: 0.20
-Nodes (6): ACTIVE, AppointmentsService, CreateAppointmentInput, PRE_VISIT_STAGES, Injectable, UpdateAppointmentInput
+Cohesion: 0.18
+Nodes (8): Header, LeadsController, Controller, Delete, Get, Param, Query, UseGuards
 
 ### Community 69 - "AppointmentsController"
 Cohesion: 0.15
 Nodes (9): AppointmentsController, Body, Controller, Delete, Get, Param, Patch, Query (+1 more)
 
 ### Community 70 - "SocialPostsController"
-Cohesion: 0.14
-Nodes (10): SocialPostsController, Body, Controller, Delete, Get, Param, Patch, Put (+2 more)
+Cohesion: 0.17
+Nodes (5): Optional, AppointmentAdvisorNoticesService, NOW, Cron, Injectable
 
 ### Community 71 - "Quick Reference"
-Cohesion: 0.12
-Nodes (16): 10. DevOps & Deployment (LOW-MEDIUM), 1. Architecture (CRITICAL), 2. Dependency Injection (CRITICAL), 3. Error Handling (HIGH), 4. Security (HIGH), 5. Performance (HIGH), 6. Testing (MEDIUM-HIGH), 7. Database & ORM (MEDIUM-HIGH) (+8 more)
+Cohesion: 0.14
+Nodes (21): DEFAULT_PUBLIC_REPLIES, DEFAULT_TIKTOK_REPLIES, DM_VARIABLES, DmProperty, firstName(), joinList(), m2(), pickVariant() (+13 more)
 
 ### Community 72 - "Prisma Database Setup"
-Cohesion: 0.12
-Nodes (16): Bun Runtime, Configuration Files, Driver Adapters, How to Use, MongoDB, MySQL, PostgreSQL, Prisma Client Setup (Required) (+8 more)
+Cohesion: 0.11
+Nodes (10): Headers, NotificationsController, Body, Controller, Delete, Get, Param, Patch (+2 more)
 
 ### Community 73 - "GoogleCalendarService"
-Cohesion: 0.23
-Nodes (5): AppointmentGoogleSyncService, Cron, Injectable, GoogleCalendarService, Injectable
+Cohesion: 0.22
+Nodes (4): AdvisorCalendarService, Injectable, AdvisorCalendarToolService, Injectable
 
 ### Community 74 - "place-search.ts"
-Cohesion: 0.22
-Nodes (15): GENERIC, inSector(), inText(), PlaceMatch, PlaceSource, placeTokens(), sameCompact(), searchByPlace() (+7 more)
+Cohesion: 0.21
+Nodes (16): GENERIC, inSector(), inText(), PlaceMatch, PlaceSource, placeTokens(), sameCompact(), searchByPlace() (+8 more)
 
 ### Community 75 - "ClientsController"
-Cohesion: 0.10
-Nodes (14): ClientsController, Body, Controller, Delete, Get, Param, Patch, Query (+6 more)
+Cohesion: 0.06
+Nodes (33): IsDate, ClientsController, Body, Controller, Delete, Get, Param, Patch (+25 more)
 
 ### Community 76 - "ConfigurationsService"
-Cohesion: 0.11
-Nodes (18): ConfigurationsController, Body, Controller, Get, Patch, UseGuards, ConfigurationsService, Injectable (+10 more)
+Cohesion: 0.18
+Nodes (8): ConfigurationsController, Body, Controller, Get, Patch, UseGuards, ConfigurationsService, Injectable
 
 ### Community 77 - "DashboardService"
 Cohesion: 0.18
 Nodes (6): DashboardController, Controller, Get, UseGuards, DashboardService, Injectable
 
 ### Community 78 - ".handle"
-Cohesion: 0.17
-Nodes (6): CommentProcessor, event(), now, property, toDmProperty(), Injectable
-
-### Community 79 - "lead-capture-internal.controller.ts"
-Cohesion: 0.20
-Nodes (3): AiConfig, make(), property
+Cohesion: 0.23
+Nodes (7): AgentMediaService, mediaKey(), claims, nextTurn, Injectable, turnOf(), ConversationClaims
 
 ### Community 80 - "PropertiesService"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (3): omitUndefined(), PropertiesService, Injectable
 
-### Community 81 - "SocialPostsService"
-Cohesion: 0.23
-Nodes (4): validateDmTemplate(), normalizePermalink(), SocialPostsService, Injectable
-
 ### Community 82 - "Quick Reference"
-Cohesion: 0.12
-Nodes (16): 10. DevOps & Deployment (LOW-MEDIUM), 1. Architecture (CRITICAL), 2. Dependency Injection (CRITICAL), 3. Error Handling (HIGH), 4. Security (HIGH), 5. Performance (HIGH), 6. Testing (MEDIUM-HIGH), 7. Database & ORM (MEDIUM-HIGH) (+8 more)
+Cohesion: 0.07
+Nodes (28): bullcay, bullcayEnVenta, Call, Case, CASES, certag, certagPrecioFijo, Check (+20 more)
 
 ### Community 83 - "Prisma Database Setup"
-Cohesion: 0.12
-Nodes (16): Bun Runtime, Configuration Files, Driver Adapters, How to Use, MongoDB, MySQL, PostgreSQL, Prisma Client Setup (Required) (+8 more)
+Cohesion: 0.25
+Nodes (18): CreateSocialPostDto, ListSocialPostsQuery, PropertyKeywordsDto, TestMatchDto, ArrayMaxSize, IsArray, IsBoolean, IsEnum (+10 more)
 
 ### Community 84 - "package.json"
-Cohesion: 0.13
-Nodes (14): description, devDependencies, ts-node, @types/node, typescript, ts-node, @types/node, typescript (+6 more)
+Cohesion: 0.12
+Nodes (15): Análisis causa raíz (múltiple, 4 issues actuando juntos):, Archivos modificados:, Cómo probar post-fix:, Debug logs:, Estado:, FIX APLICADO (5 pilares):, [FIX-APPLIED] debug-file-upload-stuck-41pct.md, Pilar 1: Vite proxy timeout 20min (+7 more)
 
 ### Community 85 - "PropertyDescriptionAiService"
 Cohesion: 0.17
 Nodes (5): cleanText(), PropertyDescriptionAiService, Inject, Injectable, stringList()
 
 ### Community 86 - "whatsapp-lines.controller.ts"
-Cohesion: 0.17
-Nodes (11): IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches (+3 more)
+Cohesion: 0.23
+Nodes (4): validateDmTemplate(), normalizePermalink(), SocialPostsService, Injectable
 
 ### Community 87 - "WhatsappLinesController"
-Cohesion: 0.21
-Nodes (7): Body, Controller, Get, Param, Patch, UseGuards, WhatsappLinesController
+Cohesion: 0.07
+Nodes (16): N8nCallResult, N8nClientService, N8nFlow, Injectable, InboundHandler, InboundQueueService, Injectable, IntegrationEventsService (+8 more)
 
 ### Community 88 - "UpdateAppointmentDto"
-Cohesion: 0.24
-Nodes (15): CreateAppointmentDto, ListAppointmentsQuery, IsBoolean, IsEnum, IsInt, IsISO8601, IsOptional, IsString (+7 more)
+Cohesion: 0.22
+Nodes (17): AppointmentOutcomeDto, CreateAppointmentDto, ListAppointmentsQuery, IsBoolean, IsEnum, IsIn, IsInt, IsISO8601 (+9 more)
 
 ### Community 89 - "lead-reports.service.ts"
-Cohesion: 0.16
-Nodes (10): LeadReportsController, Controller, Get, Query, UseGuards, LeadReportsService, OPEN, REACHED_VISIT (+2 more)
+Cohesion: 0.17
+Nodes (9): LeadReportsController, Controller, Get, Query, UseGuards, LeadReportsService, REACHED_VISIT, REPLIED (+1 more)
 
 ### Community 90 - "CreatePropertyDto"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (15): CreatePropertyDto, IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional (+7 more)
 
 ### Community 91 - "UpdatePropertyDto"
@@ -736,48 +633,48 @@ Cohesion: 0.21
 Nodes (12): BATTERY2_CLIENTS, BATTERY2_PROPERTIES, BATTERY_CITIES, BATTERY_CLIENTS, BATTERY_PROPERTIES, BatteryProperty, context, criteriaByClient (+4 more)
 
 ### Community 93 - "package.json"
-Cohesion: 0.13
-Nodes (14): description, devDependencies, ts-node, @types/node, typescript, ts-node, @types/node, typescript (+6 more)
+Cohesion: 0.11
+Nodes (10): RecomputeSummary, RecommendationNotifierService, Injectable, PENDING_STATES, RecommendationJob, RecommendationsQueueService, Injectable, RecommendationsSchedulerService (+2 more)
 
 ### Community 94 - "MongoDB Setup"
-Cohesion: 0.14
-Nodes (13): 1. Schema Configuration, 2. Environment Variable, Common Issues, Current Verification Notes, Driver Adapters, ID Field Requirement, "Invalid ObjectID", Migrations vs Introspection (+5 more)
-
-### Community 95 - "property-interests.controller.ts"
-Cohesion: 0.27
-Nodes (5): ConnectedSocket, NotificationsGateway, Injectable, WebSocketGateway, WebSocketServer
+Cohesion: 0.09
+Nodes (23): agendadoOk, busquedaSinResultado, busquedaVendida, Case, CASES, disponibilidad, Expected, faltanDatos (+15 more)
 
 ### Community 96 - "eval-reply-auditor.ts"
-Cohesion: 0.17
-Nodes (11): agendadoOk, busquedaSinResultado, busquedaVendida, Case, CASES, disponibilidad, Expected, faltanDatos (+3 more)
+Cohesion: 0.25
+Nodes (4): EmailModule, Module, EmailService, Injectable
 
 ### Community 97 - "AdvisorToolsController"
-Cohesion: 0.33
-Nodes (7): ALLOWED_EXTENSIONS, extensionOf(), IMAGE_TYPES, isImagePath(), OTHER_TYPES, UploadType, uploadTypeOf()
+Cohesion: 0.21
+Nodes (10): CreateConfigurationDto, IsEmail, IsNotEmpty, IsOptional, IsString, IsUrl, IsUUID, MinLength (+2 more)
 
 ### Community 98 - "advisor-tools.controller.ts"
 Cohesion: 0.16
 Nodes (17): AdvisorToolsController, Body, Controller, HttpCode, UseGuards, CalendarToolAdvisorDto, ListCalendarAdvisorDto, RegisterClientAdvisorDto (+9 more)
 
 ### Community 99 - "configurations.controller.ts"
-Cohesion: 0.36
-Nodes (7): PropertyDescriptionSource, cleanText(), ENUM_LABELS, NumberLike, positiveNumber(), propertyEnumLabel(), toFiniteNumber()
+Cohesion: 0.14
+Nodes (13): ALLOWED_FROM, LEAD_OUTCOMES, LeadOutcome, LeadOutcomeService, STAGE_FOR, Injectable, AuthedRequest, LeadOutcomeDto (+5 more)
 
 ### Community 100 - "InboundQueueService"
-Cohesion: 0.67
-Nodes (3): N8nModule, Global, Module
+Cohesion: 0.15
+Nodes (12): 1. Architecture design, 2. Technology Description, 3. Route definitions, 4.1 Authentication API, 4.2 User Management API, 4.3 Property Management API, 4. API definitions, 5. Server architecture diagram (+4 more)
+
+### Community 101 - "PropertyAlertsController"
+Cohesion: 0.22
+Nodes (9): IsBoolean, IsEnum, IsNumber, IsOptional, IsString, MaxLength, Min, UpdatePaymentMethodDto (+1 more)
 
 ### Community 102 - "MongoDB Setup"
-Cohesion: 0.14
-Nodes (13): 1. Schema Configuration, 2. Environment Variable, Common Issues, Current Verification Notes, Driver Adapters, ID Field Requirement, "Invalid ObjectID", Migrations vs Introspection (+5 more)
+Cohesion: 0.27
+Nodes (5): ConnectedSocket, NotificationsGateway, Injectable, WebSocketGateway, WebSocketServer
 
 ### Community 103 - "build-agents.ts"
-Cohesion: 0.23
-Nodes (12): CATEGORIES, __dirname, __filename, generateAgentsMd(), generateTableOfContents(), getCategoryForFile(), main(), parseFrontmatter() (+4 more)
+Cohesion: 0.17
+Nodes (10): 1. Product Overview, 2.1 User Roles, 2.2 Feature Module, 2.3 Page Details, 2. Core Features, 3. Core Process, 4.1 Design Style, 4.2 Page Design Overview (+2 more)
 
 ### Community 104 - "MySQL Setup"
-Cohesion: 0.15
-Nodes (12): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, Common Issues, Connection String Format, Driver Adapter, JSON Support, MySQL Setup (+4 more)
+Cohesion: 0.33
+Nodes (7): ALLOWED_EXTENSIONS, extensionOf(), IMAGE_TYPES, isImagePath(), OTHER_TYPES, UploadType, uploadTypeOf()
 
 ### Community 105 - "jest"
 Cohesion: 0.15
@@ -788,92 +685,108 @@ Cohesion: 0.15
 Nodes (13): scripts, build, format, lint, start, start:debug, start:dev, start:prod (+5 more)
 
 ### Community 107 - "GoogleContactsService"
-Cohesion: 0.21
-Nodes (8): GoogleContactPayload, GoogleContactsService, Injectable, DEFAULT_COUNTRY, formatPhoneNumber(), FormatPhoneResult, getFormattedPhoneNumber(), validatePhoneNumber()
+Cohesion: 0.27
+Nodes (5): GoogleContactsService, people, toGoogleName(), Injectable, normalizeEmail()
+
+### Community 108 - "alert-replies.service.ts"
+Cohesion: 0.33
+Nodes (7): dayNumber(), DAYS, local(), MONTHS, spokenDay(), spokenWhen(), weekday()
 
 ### Community 109 - "build-agents.ts"
-Cohesion: 0.23
-Nodes (12): CATEGORIES, __dirname, __filename, generateAgentsMd(), generateTableOfContents(), getCategoryForFile(), main(), parseFrontmatter() (+4 more)
+Cohesion: 0.17
+Nodes (6): CommentProcessor, event(), now, property, toDmProperty(), Injectable
 
 ### Community 110 - "MySQL Setup"
-Cohesion: 0.15
-Nodes (12): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, Common Issues, Connection String Format, Driver Adapter, JSON Support, MySQL Setup (+4 more)
+Cohesion: 0.16
+Nodes (6): AgentCallbackService, claims, TUESDAY_10, Cron, Injectable, leadPhone()
 
 ### Community 111 - "Sections"
-Cohesion: 0.17
-Nodes (11): 10. DevOps & Deployment (devops), 1. Architecture (arch), 2. Dependency Injection (di), 3. Error Handling (error), 4. Security (security), 5. Performance (perf), 6. Testing (test), 7. Database & ORM (db) (+3 more)
-
-### Community 112 - "PostgreSQL Setup"
-Cohesion: 0.17
-Nodes (11): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, "Authentication failed", "Can't reach database server", Common Issues, Connection String Format, Driver Adapter (+3 more)
-
-### Community 113 - "Prisma Postgres Setup"
-Cohesion: 0.17
-Nodes (11): 1. Schema Configuration, 2. Config Configuration, Connection String, Driver Adapter, Edge/serverless option, Features, Overview, Prisma Postgres Setup (+3 more)
+Cohesion: 0.28
+Nodes (4): ClientFlowService, Injectable, Inject, Optional
 
 ### Community 114 - "SQLite Setup"
-Cohesion: 0.17
-Nodes (11): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, Common Issues, Connection String Format, "Database file not found", Driver Adapter, Limitations (+3 more)
+Cohesion: 0.33
+Nodes (3): bryan-realstate-back, Documentación, graphify
+
+### Community 115 - "human-queue.ts"
+Cohesion: 0.18
+Nodes (10): prisma, prisma, humanQueueRows(), elapsed(), LeadAttentionAlertsService, make(), now, Cron (+2 more)
 
 ### Community 116 - "samplingParams"
-Cohesion: 0.24
-Nodes (6): PropertyAlertMessageAiService, SCHEMA, Inject, Injectable, isReasoningModel(), samplingParams
+Cohesion: 0.13
+Nodes (12): CriteriaAiInput, CriteriaAiResult, CLIENT_CRITERIA_SCHEMA, CLIENT_CRITERIA_SYSTEM_PROMPT, NULLABLE_NUMBER, STRING_LIST, PropertyAlertMessageAiService, SCHEMA (+4 more)
+
+### Community 118 - "AuthService"
+Cohesion: 0.36
+Nodes (6): HumanQueueDates, HumanQueueRow, humanQueueState, base, NOT_PENDING, time()
 
 ### Community 119 - "internal.controller.ts"
-Cohesion: 0.18
-Nodes (15): HeartbeatDto, InboundCommentDto, InboundEventDto, IsIn, IsISO8601, IsObject, IsOptional, IsString (+7 more)
+Cohesion: 0.09
+Nodes (26): HeartbeatDto, InboundCommentDto, InboundEventDto, IsIn, IsISO8601, IsObject, IsOptional, IsString (+18 more)
+
+### Community 120 - "OutreachRepliesService"
+Cohesion: 0.32
+Nodes (5): ago(), chat(), identity, lead(), NOW
 
 ### Community 121 - "Sections"
-Cohesion: 0.17
-Nodes (11): 10. DevOps & Deployment (devops), 1. Architecture (arch), 2. Dependency Injection (di), 3. Error Handling (error), 4. Security (security), 5. Performance (perf), 6. Testing (test), 7. Database & ORM (db) (+3 more)
+Cohesion: 0.29
+Nodes (6): Autenticación y Sesiones, Flujo de login, Guard y estrategia, Recuperación de contraseña, Renovación de sesión, Sesión en el frontend
 
 ### Community 122 - "PostgreSQL Setup"
-Cohesion: 0.17
-Nodes (11): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, "Authentication failed", "Can't reach database server", Common Issues, Connection String Format, Driver Adapter (+3 more)
-
-### Community 123 - "Prisma Postgres Setup"
-Cohesion: 0.17
-Nodes (11): 1. Schema Configuration, 2. Config Configuration, Connection String, Driver Adapter, Edge/serverless option, Features, Overview, Prisma Postgres Setup (+3 more)
+Cohesion: 0.29
+Nodes (6): Campos sensibles a tener presentes, Diagrama entidad-relación (núcleo de negocio), Enums de negocio, Modelo de Datos, Modelos de soporte, Relación con la automatización
 
 ### Community 124 - "SQLite Setup"
-Cohesion: 0.17
-Nodes (11): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, Common Issues, Connection String Format, "Database file not found", Driver Adapter, Limitations (+3 more)
+Cohesion: 0.33
+Nodes (5): Arranque (`main.ts`), Convención por módulo, Estructura y Módulos, Guard de autenticación, Áreas cubiertas por módulo
 
 ### Community 125 - "SQL Server Setup"
-Cohesion: 0.18
-Nodes (10): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, Common Issues, Connection String Format, Driver Adapter, "Login failed for user", Prerequisites (+2 more)
+Cohesion: 0.33
+Nodes (6): Aplicando las mismas reglas aprendidas, Checklist específico Django antes de dar por bueno el deploy, Diferencias clave vs. Node/Nest, Dockerfile multi-stage para Django, Replicar este patrón para Python / Django, Workflow de GitHub Actions (idéntico en estructura al de Node)
 
 ### Community 126 - "dependencies"
 Cohesion: 0.18
 Nodes (11): @aws-sdk/s3-request-presigner, bcrypt, @nestjs/core, dependencies, @aws-sdk/s3-request-presigner, bcrypt, @nestjs/core, passport-jwt (+3 more)
 
+### Community 128 - "LeadFollowupsService"
+Cohesion: 0.33
+Nodes (6): Alcance del proyecto — dos fases, Contexto y Problema, Documentos fuente, El negocio, El problema que origina el proyecto, Quién usa el sistema hoy
+
+### Community 129 - "UsersService"
+Cohesion: 0.33
+Nodes (5): Arquitectura General, Dos caminos de entrada distintos hacia n8n, Fuentes de verdad compartidas, Piezas y responsabilidad, Vista de componentes
+
 ### Community 130 - "SQL Server Setup"
-Cohesion: 0.18
-Nodes (10): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, Common Issues, Connection String Format, Driver Adapter, "Login failed for user", Prerequisites (+2 more)
+Cohesion: 0.33
+Nodes (5): Autorización, Backend, Frontend, Impacto en Archivos, Pruebas
 
 ### Community 131 - "CockroachDB Setup"
-Cohesion: 0.20
-Nodes (9): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, CockroachDB Setup, Common Issues, Driver Adapter, ID Generation, Prerequisites (+1 more)
+Cohesion: 0.40
+Nodes (4): Intereses (`property-interests`), Propiedades e Intereses, Propiedades (`properties`), Recomendación de clientes potenciales (IA)
 
 ### Community 132 - "README.md"
 Cohesion: 0.20
 Nodes (9): Compile and run the project, Deployment, Description, License, Project setup, Resources, Run tests, Stay in touch (+1 more)
 
 ### Community 133 - "ClientCriteriaAiService"
-Cohesion: 0.17
-Nodes (7): ClientCriteriaAiService, Inject, Injectable, ClientCriteriaService, sanitizeCriteria(), Injectable, ParseContext
+Cohesion: 0.40
+Nodes (4): Archivos (`files`), Configuración de empresa (`configurations`), Procesos, Archivos y Configuración, Procesos (`processes`)
+
+### Community 134 - ".update"
+Cohesion: 0.40
+Nodes (4): API REST de notificaciones (`notifications`), Cola de recomendaciones (`RecommendationQueueService`), Notificaciones y Colas, WebSocket de notificaciones (`NotificationsGateway`)
 
 ### Community 135 - "CockroachDB Setup"
-Cohesion: 0.20
-Nodes (9): 1. Schema Configuration, 2. Config Configuration, 3. Environment Variable, CockroachDB Setup, Common Issues, Driver Adapter, ID Generation, Prerequisites (+1 more)
+Cohesion: 0.40
+Nodes (4): Auditoría, Programación automática, Sincronización con Google Contacts, Un solo token para todo el sistema
 
 ### Community 136 - "client-criteria-ai.service.ts"
-Cohesion: 0.28
-Nodes (6): CriteriaAiInput, CriteriaAiResult, CLIENT_CRITERIA_SCHEMA, CLIENT_CRITERIA_SYSTEM_PROMPT, NULLABLE_NUMBER, STRING_LIST
+Cohesion: 0.40
+Nodes (5): 1. Servicios en EasyPanel (una sola vez), 2. `.env` del backend de test (File Mount en `/app/.env`), 3. Secrets y variables en GitHub, 4. Verificación automática, Entorno de test: bryan-test.ecuadev.com
 
 ### Community 137 - "ReplyAuditorAiService"
-Cohesion: 0.36
-Nodes (4): main(), ReplyAuditorAiService, Inject, Injectable
+Cohesion: 0.40
+Nodes (5): Despliegue, General, Otros repositorios, Planes e incidencias, Índice — Backend
 
 ### Community 139 - "IntegrationsController"
 Cohesion: 0.25
@@ -882,10 +795,6 @@ Nodes (5): IntegrationsController, Controller, Get, Param, UseGuards
 ### Community 142 - "PushSubscribeDto"
 Cohesion: 0.28
 Nodes (9): PushKeysDto, PushSubscribeDto, PushUnsubscribeDto, IsNotEmpty, IsString, IsUrl, MaxLength, Type (+1 more)
-
-### Community 143 - "NestJS Best Practices"
-Cohesion: 0.25
-Nodes (7): Creating a New Rule, Getting Started, Installation, NestJS Best Practices, Rule File Structure, Structure, Supported Agents
 
 ### Community 144 - "SendAlertDto"
 Cohesion: 0.25
@@ -896,84 +805,44 @@ Cohesion: 0.25
 Nodes (7): dist, node_modules, **/*spec.ts, test, exclude, extends, ./tsconfig.json
 
 ### Community 147 - "env.validation.ts"
-Cohesion: 0.39
-Nodes (6): isBlank(), isTrue(), base, KEY, validateEnv(), WEAK_SECRETS
+Cohesion: 0.50
+Nodes (3): Clientes (`clients`), Usuarios (`users`), Usuarios y Clientes
 
 ### Community 149 - "NestJS Best Practices"
-Cohesion: 0.25
-Nodes (7): Creating a New Rule, Getting Started, Installation, NestJS Best Practices, Rule File Structure, Structure, Supported Agents
+Cohesion: 0.50
+Nodes (3): Lista Negra (Blacklist), Uso desde el panel, Uso desde WhatsApp
 
 ### Community 150 - "1. Architecture"
-Cohesion: 0.29
-Nodes (7): 1.1 Avoid Circular Dependencies, 1.2 Organize by Feature Modules, 1.3 Use Proper Module Sharing Patterns, 1.4 Single Responsibility for Services, 1.5 Use Event-Driven Architecture for Decoupling, 1.6 Use Repository Pattern for Data Access, 1. Architecture
+Cohesion: 0.67
+Nodes (3): IsDefined, PROFILE_FIELDS, InterestFactDto
 
 ### Community 151 - "2. Dependency Injection"
-Cohesion: 0.29
-Nodes (7): 2.1 Avoid Service Locator Anti-Pattern, 2.2 Apply Interface Segregation Principle, 2.3 Honor Liskov Substitution Principle, 2.4 Prefer Constructor Injection, 2.5 Understand Provider Scopes, 2.6 Use Injection Tokens for Interfaces, 2. Dependency Injection
-
-### Community 152 - "Prisma Client Setup"
-Cohesion: 0.29
-Nodes (6): 1. Install dependencies, 2. Add generator block, 3. Generate Prisma Client, 4. Instantiate Prisma Client, 5. Use a single instance, Prisma Client Setup
+Cohesion: 0.33
+Nodes (4): MyWorkController, Controller, Get, UseGuards
 
 ### Community 153 - "package.json"
 Cohesion: 0.29
 Nodes (6): author, description, license, name, private, version
 
 ### Community 154 - "maps-url.ts"
-Cohesion: 0.23
+Cohesion: 0.29
 Nodes (7): assertMapsUrl(), fetchMapsUrl(), MAPS_HOST_SUFFIXES, MAPS_HOSTS, propertyModelFields, propertyInclude, publicPropertySelect
-
-### Community 155 - "1. Architecture"
-Cohesion: 0.29
-Nodes (7): 1.1 Avoid Circular Dependencies, 1.2 Organize by Feature Modules, 1.3 Use Proper Module Sharing Patterns, 1.4 Single Responsibility for Services, 1.5 Use Event-Driven Architecture for Decoupling, 1.6 Use Repository Pattern for Data Access, 1. Architecture
-
-### Community 156 - "2. Dependency Injection"
-Cohesion: 0.29
-Nodes (7): 2.1 Avoid Service Locator Anti-Pattern, 2.2 Apply Interface Segregation Principle, 2.3 Honor Liskov Substitution Principle, 2.4 Prefer Constructor Injection, 2.5 Understand Provider Scopes, 2.6 Use Injection Tokens for Interfaces, 2. Dependency Injection
-
-### Community 157 - "Prisma Client Setup"
-Cohesion: 0.29
-Nodes (6): 1. Install dependencies, 2. Add generator block, 3. Generate Prisma Client, 4. Instantiate Prisma Client, 5. Use a single instance, Prisma Client Setup
 
 ### Community 158 - "compilerOptions"
 Cohesion: 0.29
 Nodes (6): compilerOptions, module, moduleResolution, noImplicitAny, extends, ./tsconfig.json
 
 ### Community 159 - "4. Security"
-Cohesion: 0.33
-Nodes (6): 4.1 Implement Secure JWT Authentication, 4.2 Implement Rate Limiting, 4.3 Sanitize Output to Prevent XSS, 4.4 Use Guards for Authentication and Authorization, 4.5 Validate All Input with DTOs and Pipes, 4. Security
+Cohesion: 0.39
+Nodes (6): isBlank(), isTrue(), base, KEY, validateEnv(), WEAK_SECRETS
 
 ### Community 160 - "nest-cli.json"
 Cohesion: 0.33
 Nodes (5): collection, compilerOptions, deleteOutDir, $schema, sourceRoot
 
-### Community 162 - "google-auth.module.ts"
-Cohesion: 0.40
-Nodes (4): GoogleAuthModule, Module, GoogleContactsModule, Module
-
-### Community 164 - "4. Security"
-Cohesion: 0.33
-Nodes (6): 4.1 Implement Secure JWT Authentication, 4.2 Implement Rate Limiting, 4.3 Sanitize Output to Prevent XSS, 4.4 Use Guards for Authentication and Authorization, 4.5 Validate All Input with DTOs and Pipes, 4. Security
-
-### Community 165 - "NestJS Best Practices"
-Cohesion: 0.40
-Nodes (4): Abstract, NestJS Best Practices, References, Table of Contents
-
-### Community 166 - "5. Performance"
-Cohesion: 0.40
-Nodes (5): 5.1 Use Async Lifecycle Hooks Correctly, 5.2 Use Lazy Loading for Large Modules, 5.3 Optimize Database Queries, 5.4 Use Caching Strategically, 5. Performance
-
-### Community 167 - "8. API Design"
-Cohesion: 0.40
-Nodes (5): 8.1 Use DTOs and Serialization for API Responses, 8.2 Use Interceptors for Cross-Cutting Concerns, 8.3 Use Pipes for Input Transformation, 8.4 Use API Versioning for Breaking Changes, 8. API Design
-
-### Community 168 - "9. Microservices"
-Cohesion: 0.40
-Nodes (5): 9.1 Implement Health Checks for Microservices, 9.2 Use Message and Event Patterns Correctly, 9.3 Use Message Queues for Background Jobs, 9. Microservices, Kubernetes Configuration
-
-### Community 170 - "isFallbackMessage"
-Cohesion: 0.80
-Nodes (3): fallbackText(), isFallbackMessage(), normalize()
+### Community 167 - "google-auth.module.ts"
+Cohesion: 0.28
+Nodes (6): GoogleAuthModule, Module, GoogleContactsModule, Module, SyncContactsModule, Module
 
 ### Community 171 - "SaveBalanceDto"
 Cohesion: 0.40
@@ -983,93 +852,49 @@ Nodes (4): SaveBalanceDto, IsNumber, Max, Min
 Cohesion: 0.40
 Nodes (3): RedisLifecycle, Inject, Injectable
 
-### Community 174 - "NestJS Best Practices"
-Cohesion: 0.40
-Nodes (4): Abstract, NestJS Best Practices, References, Table of Contents
+### Community 177 - "N8nModule"
+Cohesion: 0.67
+Nodes (3): N8nModule, Global, Module
 
-### Community 175 - "5. Performance"
-Cohesion: 0.40
-Nodes (5): 5.1 Use Async Lifecycle Hooks Correctly, 5.2 Use Lazy Loading for Large Modules, 5.3 Optimize Database Queries, 5.4 Use Caching Strategically, 5. Performance
-
-### Community 176 - "8. API Design"
-Cohesion: 0.40
-Nodes (5): 8.1 Use DTOs and Serialization for API Responses, 8.2 Use Interceptors for Cross-Cutting Concerns, 8.3 Use Pipes for Input Transformation, 8.4 Use API Versioning for Breaking Changes, 8. API Design
-
-### Community 177 - "9. Microservices"
-Cohesion: 0.40
-Nodes (5): 9.1 Implement Health Checks for Microservices, 9.2 Use Message and Event Patterns Correctly, 9.3 Use Message Queues for Background Jobs, 9. Microservices, Kubernetes Configuration
-
-### Community 178 - "10. DevOps & Deployment"
-Cohesion: 0.50
-Nodes (4): 10.1 Implement Graceful Shutdown, 10.2 Use ConfigModule for Environment Configuration, 10.3 Use Structured Logging, 10. DevOps & Deployment
-
-### Community 179 - "3. Error Handling"
-Cohesion: 0.50
-Nodes (4): 3.1 Handle Async Errors Properly, 3.2 Throw HTTP Exceptions from Services, 3.3 Use Exception Filters for Error Handling, 3. Error Handling
-
-### Community 180 - "6. Testing"
-Cohesion: 0.50
-Nodes (4): 6.1 Use Supertest for E2E Testing, 6.2 Mock External Services in Tests, 6.3 Use Testing Module for Unit Tests, 6. Testing
-
-### Community 181 - "7. Database & ORM"
-Cohesion: 0.50
-Nodes (4): 7.1 Avoid N+1 Query Problems, 7.2 Use Database Migrations, 7.3 Use Transactions for Multi-Step Operations, 7. Database & ORM
+### Community 178 - "ProfilesModule"
+Cohesion: 0.67
+Nodes (3): ProfilesModule, Global, Module
 
 ### Community 184 - "GoogleAuthCodeDto"
 Cohesion: 0.50
 Nodes (3): GoogleAuthCodeDto, IsNotEmpty, IsString
 
-### Community 185 - "10. DevOps & Deployment"
-Cohesion: 0.50
-Nodes (4): 10.1 Implement Graceful Shutdown, 10.2 Use ConfigModule for Environment Configuration, 10.3 Use Structured Logging, 10. DevOps & Deployment
-
-### Community 186 - "3. Error Handling"
-Cohesion: 0.50
-Nodes (4): 3.1 Handle Async Errors Properly, 3.2 Throw HTTP Exceptions from Services, 3.3 Use Exception Filters for Error Handling, 3. Error Handling
-
-### Community 187 - "6. Testing"
-Cohesion: 0.50
-Nodes (4): 6.1 Use Supertest for E2E Testing, 6.2 Mock External Services in Tests, 6.3 Use Testing Module for Unit Tests, 6. Testing
-
-### Community 188 - "7. Database & ORM"
-Cohesion: 0.50
-Nodes (4): 7.1 Avoid N+1 Query Problems, 7.2 Use Database Migrations, 7.3 Use Transactions for Multi-Step Operations, 7. Database & ORM
-
 ### Community 190 - "google-calendar.service.ts"
-Cohesion: 0.22
-Nodes (5): TYPE_LABEL, googleDown, setup(), BusyInterval, CalendarEventInput
+Cohesion: 0.17
+Nodes (8): BusyInterval, CalendarEventInput, ACTIVE, APPOINTMENT_OUTCOMES, AppointmentOutcome, CreateAppointmentInput, PRE_VISIT_STAGES, UpdateAppointmentInput
 
 ### Community 191 - "RangeQuery"
 Cohesion: 0.67
 Nodes (3): RangeQuery, IsISO8601, IsOptional
-
-### Community 192 - "ProfilesModule"
-Cohesion: 0.67
-Nodes (3): ProfilesModule, Global, Module
 
 ### Community 193 - "RedisModule"
 Cohesion: 0.67
 Nodes (3): RedisModule, Global, Module
 
 ## Knowledge Gaps
-- **836 isolated node(s):** `__filename`, `__dirname`, `CATEGORIES`, `RuleFrontmatter`, `Rule` (+831 more)
+- **557 isolated node(s):** `$schema`, `collection`, `sourceRoot`, `deleteOutDir`, `name` (+552 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **146 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **71 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `PrismaService` connect `PrismaService` to `sale-processes.service.ts`, `ProfilesService`, `leads.service.ts`, `CreateProcessDto`, `agent-tools.controller.ts`, `ClientCriteriaAiService`, `evolution.processor.ts`, `sync-contacts.service.ts`, `permissions.guard.ts`, `client-criteria.service.ts`, `app.module.ts`, `OpenAiUsageService`, `CaptureCoreService`, `agent-calendar.service.ts`, `blacklist.controller.ts`, `RecommendationsQueueService`, `PropertyInterestsController`, `agent-tools.service.ts`, `EvolutionApiService`, `chatwoot.processor.ts`, `shared-post.service.ts`, `maps-url.ts`, `property-checklist.service.ts`, `N8nClientService`, `RecommendationsService`, `contact-ai-parser.service.ts`, `comment.processor.ts`, `match-engine.service.ts`, `users.controller.ts`, `FilesService`, `GoogleAuthService`, `advisor-calendar-tool.service.ts`, `property-proposal.service.ts`, `clients.service.ts`, `lead-followups.service.ts`, `UsersController`, `reply-audit.service.ts`, `auth.service.ts`, `google-calendar.service.ts`, `keyword-matcher.service.ts`, `AgentSettingsController`, `internal-auth.guard.ts`, `appointments.service.ts`, `GoogleCalendarService`, `ConfigurationsService`, `DashboardService`, `SocialPostsService`, `PropertyDescriptionAiService`, `lead-reports.service.ts`, `advisor-tools.controller.ts`?**
-  _High betweenness centrality (0.227) - this node is a cross-community bridge._
-- **Why does `devDependencies` connect `devDependencies` to `LeadFollowupsService`, `@nestjs/testing`, `UsersService`, `source-map-support`, `ts-jest`, `tsx`, `@types/bcrypt`, `package.json`, `@types/jest`, `@types/node`, `@types/supertest`, `typescript`, `typescript-eslint`, `alert-replies.service.ts`, `eslint-plugin-prettier`, `globals`, `human-queue.ts`, `AuthService`, `OutreachRepliesService`, `EmailService`?**
-  _High betweenness centrality (0.082) - this node is a cross-community bridge._
-- **Why does `RequirePermission()` connect `permissions.guard.ts` to `property-alerts.service.ts`, `sale-processes.service.ts`, `ProfilesService`, `leads.service.ts`, `CreateProcessDto`, `evolution.processor.ts`, `IntegrationsController`, `OpenAiUsageService`, `blacklist.controller.ts`, `SyncContactsService`, `PropertyInterestsController`, `property-checklist.service.ts`, `RecommendationsService`, `Post`, `users.controller.ts`, `PropertiesController`, `NotificationsController`, `UsersController`, `AgentSettingsController`, `.uploadFile`, `AppointmentsController`, `SocialPostsController`, `ClientsController`, `ConfigurationsService`, `DashboardService`, `WhatsappLinesController`, `lead-reports.service.ts`?**
-  _High betweenness centrality (0.082) - this node is a cross-community bridge._
-- **What connects `__filename`, `__dirname`, `CATEGORIES` to the rest of the system?**
-  _836 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `PrismaService` connect `N8nClientService` to `property-alerts.service.ts`, `sale-processes.service.ts`, `ProfilesService`, `PrismaService`, `CreateProcessDto`, `agent-tools.controller.ts`, `sync-contacts.service.ts`, `evolution.processor.ts`, `permissions.guard.ts`, `client-criteria.service.ts`, `app.module.ts`, `OpenAiUsageService`, `CaptureCoreService`, `agent-calendar.service.ts`, `blacklist.controller.ts`, `PropertyInterestsController`, `agent-tools.service.ts`, `appointment-reminders.service.ts`, `chatwoot.processor.ts`, `shared-post.service.ts`, `maps-url.ts`, `property-checklist.service.ts`, `RecommendationsService`, `Post`, `appointment-advisor-notices.service.ts`, `contact-ai-parser.service.ts`, `match-engine.service.ts`, `users.controller.ts`, `recommendations.module.ts`, `FilesService`, `agent-dispatch.service.ts`, `auth.module.ts`, `GoogleAuthService`, `NotificationsController`, `property-proposal.service.ts`, `RequirePermission`, `clients.service.ts`, `reply-audit.service.ts`, `.send`, `auth.service.ts`, `keyword-matcher.service.ts`, `google-calendar.service.ts`, `AgentSettingsController`, `SocialPostsController`, `Quick Reference`, `GoogleCalendarService`, `ClientsController`, `ConfigurationsService`, `DashboardService`, `lead-capture-internal.controller.ts`, `SocialPostsService`, `PropertyDescriptionAiService`, `whatsapp-lines.controller.ts`, `WhatsappLinesController`, `lead-reports.service.ts`, `AdvisorToolsController`, `advisor-tools.controller.ts`, `configurations.controller.ts`, `Sections`, `human-queue.ts`, `AuthService`, `internal.controller.ts`?**
+  _High betweenness centrality (0.289) - this node is a cross-community bridge._
+- **Why does `RequirePermission()` connect `permissions.guard.ts` to `property-alerts.service.ts`, `sale-processes.service.ts`, `ProfilesService`, `CreateProcessDto`, `IntegrationsController`, `OpenAiUsageService`, `blacklist.controller.ts`, `SyncContactsService`, `PropertyInterestsController`, `EvolutionApiService`, `2. Dependency Injection`, `property-checklist.service.ts`, `RecommendationsService`, `comment.processor.ts`, `ts-node`, `recommendations.module.ts`, `PropertiesController`, `lead-capture.module.ts`, `UsersController`, `AgentSettingsController`, `.uploadFile`, `appointments.service.ts`, `AppointmentsController`, `Prisma Database Setup`, `ClientsController`, `ConfigurationsService`, `DashboardService`, `Prisma Database Setup`, `lead-reports.service.ts`, `configurations.controller.ts`?**
+  _High betweenness centrality (0.179) - this node is a cross-community bridge._
+- **Why does `prisma` connect `human-queue.ts` to `devDependencies`?**
+  _High betweenness centrality (0.101) - this node is a cross-community bridge._
+- **What connects `$schema`, `collection`, `sourceRoot` to the rest of the system?**
+  _557 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `property-alerts.service.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07744107744107744 - nodes in this community are weakly interconnected._
-- **Should `sale-processes.service.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.07653061224489796 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06095481670929241 - nodes in this community are weakly interconnected._
 - **Should `ProfilesService` be split into smaller, more focused modules?**
-  _Cohesion score 0.07164404223227752 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08080808080808081 - nodes in this community are weakly interconnected._
+- **Should `PrismaService` be split into smaller, more focused modules?**
+  _Cohesion score 0.1028225806451613 - nodes in this community are weakly interconnected._

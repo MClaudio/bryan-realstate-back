@@ -31,6 +31,8 @@ export interface ReplyAuditInput {
   respuesta: string;
   intencion: string | null;
   fuentes: {
+    /** Día de hoy en Ecuador, para comprobar "mañana" o "este sábado". */
+    hoy?: string;
     herramientas: unknown[];
     cliente: unknown;
     propiedad_de_interes: unknown;

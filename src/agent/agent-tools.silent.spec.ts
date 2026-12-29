@@ -29,9 +29,13 @@ const makeController = (hasImages = false) => {
         _reason: string,
         _blocked: unknown,
         silent: boolean,
-        seller: boolean,
+        hold: string | null,
         _summary?: string,
-      ) => ({ ok: true, sinRespuesta: silent && (seller || !hasImages) }),
+      ) => ({
+        ok: true,
+        sinRespuesta:
+          hold === 'oferta_concreta' || (silent && (!!hold || !hasImages)),
+      }),
     ),
     turnHasImages: jest.fn(async () => hasImages),
   };
@@ -55,6 +59,8 @@ const makeController = (hasImages = false) => {
     {} as never,
     redis as never,
     audit as never,
+    { pendingPhotos: async () => 0, discard: async () => undefined } as never,
+    {} as never,
   );
   return { controller, tools, audit };
 };
@@ -71,7 +77,7 @@ describe('traspaso sin respuesta al cliente', () => {
       'oferta concreta: 70.000',
       undefined,
       true,
-      false,
+      null,
       undefined,
     );
     const res = await controller.validate(req, { reply: 'texto' } as never);
@@ -94,9 +100,25 @@ describe('traspaso sin respuesta al cliente', () => {
       'vende un terreno en Bullcay',
       undefined,
       true,
-      true,
+      'quiere_vender',
       undefined,
     );
+    const res = await controller.validate(req, { reply: 'texto' } as never);
+    expect(res).toMatchObject({ messages: [], escalate: false });
+  });
+
+  it('oferta concreta: no envía nada aunque el agente olvide pedirlo', async () => {
+    const { controller, tools } = makeController();
+    const dto = plainToInstance(HandoffDto, {
+      conversationToken: 'x'.repeat(30),
+      motivo: 'oferta de $70.000 por la casa en Certag',
+      ofertaConcreta: 'true',
+    });
+    expect(
+      validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).toEqual([]);
+    await controller.handoff(req, dto);
+    expect(tools.handoff.mock.calls[0][4]).toBe('oferta_concreta');
     const res = await controller.validate(req, { reply: 'texto' } as never);
     expect(res).toMatchObject({ messages: [], escalate: false });
   });

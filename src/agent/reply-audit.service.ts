@@ -22,6 +22,8 @@ import {
 } from './reply-validator';
 import { isFallbackMessage } from './fallback-message';
 import type { ConversationClaims } from './conversation-token';
+import { spokenWhen } from './spoken-when';
+import { isBotPhoto } from '../lead-capture/message-images';
 
 export interface ReplyAuditOutcome {
   status: 'OK' | 'CORRECTED' | 'BLOCKED';
@@ -54,6 +56,8 @@ export interface ReplyAuditOutcome {
 
 const URL_RE = /\bhttps?:\/\/[^\s<>()]+/gi;
 const MAX_STRING = 2000;
+/** Más que las preguntas frecuentes que se suelen cargar: si se corta, el auditor no ve la fuente y bloquea. */
+const MAX_ITEMS = 60;
 
 /**
  * Quita de las fuentes lo que pesa y no aporta para auditar (URLs firmadas de fotos) y recorta textos muy largos.
@@ -73,7 +77,7 @@ export const trimForAudit = (value: unknown, depth = 0): unknown => {
     return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…` : value;
   }
   if (Array.isArray(value))
-    return value.slice(0, 20).map((v) => trimForAudit(v, depth + 1));
+    return value.slice(0, MAX_ITEMS).map((v) => trimForAudit(v, depth + 1));
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
@@ -187,6 +191,7 @@ export class ReplyAuditService {
         (m) =>
           m.senderType === MessageSender.BOT &&
           m.content &&
+          !isBotPhoto(m) &&
           !isFallbackMessage(m.content, settings?.guideMessages),
       )
       .map((m) => m.content as string)
@@ -203,9 +208,11 @@ export class ReplyAuditService {
       agentModel: settings?.aiModel ?? null,
       allowedHosts: allowedHosts(),
     };
+    const now = new Date();
     const visit = appointment
       ? {
           inicio: appointment.startsAt.toISOString(),
+          cuando: spokenWhen(appointment.startsAt, now),
           hora_ecuador: appointment.startsAt.toLocaleString('es-EC', {
             timeZone: 'America/Guayaquil',
             weekday: 'long',
@@ -322,6 +329,13 @@ export class ReplyAuditService {
         respuesta: hard.reply,
         intencion: input.intent ?? null,
         fuentes: {
+          hoy: now.toLocaleDateString('es-EC', {
+            timeZone: 'America/Guayaquil',
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }),
           herramientas: (input.facts ?? []).map((f) => trimForAudit(f)),
           cliente: leadFacts,
           propiedad_de_interes: propertyFacts

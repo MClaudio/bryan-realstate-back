@@ -6,6 +6,7 @@ import { InternalModule } from '../internal/internal.module';
 import { LeadsController } from './leads.controller';
 import { LeadsService } from './leads.service';
 import { LeadOutcomeService } from './lead-outcome.service';
+import { LeadAttentionAlertsService } from './lead-attention-alerts.service';
 import { MyWorkController } from './my-work.controller';
 import { MyWorkService } from './my-work.service';
 import { AppointmentsController } from './appointments.controller';
@@ -20,6 +21,6 @@ import { OutreachModule } from '../outreach/outreach.module';
 @Module({
   imports: [ClientsModule, NotificationsModule, LeadCaptureModule, InternalModule, GoogleCalendarModule, OutreachModule],
   controllers: [LeadsController, AppointmentsController, LeadReportsController, IntegrationsController, MyWorkController],
-  providers: [LeadsService, AppointmentsService, LeadReportsService, LeadOutcomeService, MyWorkService],
+  providers: [LeadsService, AppointmentsService, LeadReportsService, LeadOutcomeService, LeadAttentionAlertsService, MyWorkService],
 })
 export class LeadsModule {}

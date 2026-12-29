@@ -4,7 +4,12 @@ jest.mock('../recommendations/recommendations-queue.service', () => ({
 }));
 
 import { BadRequestException } from '@nestjs/common';
-import { IdentityKind, LeadStage, MessageDirection } from '@prisma/client';
+import {
+  IdentityKind,
+  LeadStage,
+  MessageDirection,
+  Prisma,
+} from '@prisma/client';
 import { AgentToolsController } from './agent-tools.controller';
 import { AgentToolsService } from './agent-tools.service';
 import { BLOCK_START } from './client-profile';
@@ -167,13 +172,11 @@ const makeWorld = (
     notifyStageChange: jest.fn(async () => undefined),
     pauseLead: jest.fn(async () => true),
   };
-  const files = { getPublicUrl: jest.fn(async () => ({ url: '' })) };
   const noteAi = {
     summarize: jest.fn(async (..._: unknown[]) => over.aiSummary ?? null),
   };
   const service = new AgentToolsService(
     prisma as never,
-    files as never,
     recommendations as never,
     core as never,
     undefined,
@@ -388,7 +391,9 @@ describe('AgentToolsService: la propiedad presentada queda como propiedad de int
     publicLongDescription: null,
     locationUrl: null,
     city: { name: 'Gualaceo' },
-    files: [],
+    facebookUrl: null,
+    tiktokUrl: null,
+    _count: { files: 0 },
   });
 
   it('la búsqueda devuelve una sola propiedad: se guarda en el lead con su evento', async () => {
@@ -428,6 +433,32 @@ describe('AgentToolsService: la propiedad presentada queda como propiedad de int
     await withInterest.service.propertyDetail('01', claims);
     expect(withInterest.state.lead.propertyId).toBe('p9');
     expect(withInterest.core.addEvent).not.toHaveBeenCalled();
+  });
+
+  it('la ficha dice cuántas fotos hay y si tiene video, sin enlaces del almacenamiento', async () => {
+    const withMedia = {
+      ...prop('p1', '01'),
+      facebookUrl: 'https://www.facebook.com/reel/1',
+      _count: { files: 7 },
+    };
+    const { service, prisma } = makeWorld({ properties: [withMedia] });
+    const res = await service.propertyDetail('01');
+    expect(res).toMatchObject({ cantidad_fotos: 7, tiene_video: true });
+    expect(res).not.toHaveProperty('fotos');
+    expect(JSON.stringify(res)).not.toContain('facebook.com');
+    expect(prisma.property.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          _count: { select: { files: { where: { fileType: 'image' } } } },
+        }),
+      }),
+    );
+    const none = await makeWorld({
+      properties: [
+        { ...prop('p1', '01'), facebookUrl: 'x', _count: { files: 0 } },
+      ],
+    }).service.propertyDetail('01');
+    expect(none).toMatchObject({ cantidad_fotos: 0, tiene_video: false });
   });
 
   it('si la propiedad de interés ya se vendió, la nueva la reemplaza', async () => {
@@ -519,14 +550,75 @@ describe('AgentToolsService.searchProperties: el cliente nombra un sector', () =
     expect(state.lead.propertyId).toBe('p6');
   });
 
-  it('una vendida y otra disponible en el mismo sector: cada una en su lista, sin adivinar interés', async () => {
+  it('una vendida y otra en venta: presenta directo solo la que está en venta y queda como interés', async () => {
     const { service, state } = makeWorld({
       properties: [bullcay, prop(7, 'Bullcay')],
     });
     const res = await service.searchProperties({ sector: 'Bullcay', tipo: 'casa' }, claims);
     expect(res.propiedades.map((p) => p.codigo)).toEqual(['C-7']);
     expect(res.no_disponibles?.map((p) => p.codigo)).toEqual(['C-99']);
+    expect(res.nota).toContain('da su información directamente');
+    expect(res.nota).toContain('Habla solo de las que están en venta');
+    expect(state.lead.propertyId).toBe('p7');
+  });
+
+  it('una sola en venta: da su información sin preguntar si se refiere a esa', async () => {
+    const { service } = makeWorld({ properties: others });
+    const res = await service.searchProperties({ sector: 'Certag' });
+    expect(res.nota).toContain('da su información directamente');
+    expect(res.nota).toContain('sin preguntar si se refiere a ella');
+  });
+
+  it('varias en venta: da la información de todas y no adivina cuál le interesa', async () => {
+    const { service, state } = makeWorld({
+      properties: [prop(1, 'Certag'), prop(2, 'Certag')],
+    });
+    const res = await service.searchProperties({ sector: 'Certag' }, claims);
+    expect(res.propiedades).toHaveLength(2);
+    expect(res.nota).toContain(
+      'da la información de todas las de "propiedades"',
+    );
     expect(state.lead.propertyId).toBeNull();
+  });
+
+  it('solo vendidas: lo dice directo, sin preguntar si se refiere a esa', async () => {
+    const { service } = makeWorld({ properties: [bullcay] });
+    const res = await service.searchProperties({ sector: 'Bullcay' });
+    expect(res.nota).toContain('Ninguna de ese lugar está en venta');
+    expect(res.nota).toContain('sin preguntar si se refiere a ella');
+    expect(res.nota).not.toContain('Habla solo de las que están en venta');
+  });
+
+  it('por cantón también da la información directamente: una o varias', async () => {
+    const one = await makeWorld({
+      properties: [prop(1, 'Certag')],
+    }).service.searchProperties({ canton: 'Gualaceo' });
+    expect(one.nota).toContain('da su información directamente');
+    const many = await makeWorld({
+      properties: others,
+    }).service.searchProperties({ canton: 'Gualaceo' });
+    expect(many.nota).toContain(
+      'da la información de todas las de "propiedades"',
+    );
+  });
+
+  it('"más económicas": de menor a mayor precio, por cantón y por sector', async () => {
+    const canton = makeWorld({ properties: others });
+    await canton.service.searchProperties({
+      canton: 'Gualaceo',
+      orden: 'precio',
+    });
+    expect(canton.prisma.property.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: [{ price: 'asc' }] }),
+    );
+    const sector = makeWorld({ properties: others });
+    await sector.service.searchProperties({
+      sector: 'Certag',
+      orden: 'precio',
+    });
+    expect(sector.prisma.property.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: [{ price: 'asc' }] }),
+    );
   });
 
   it('tipo y precio son preferencias: si no se cumplen, devuelve la del sector y lo avisa', async () => {
@@ -726,7 +818,7 @@ describe('AgentToolsService.handoff', () => {
       'vende un terreno en Bullcay, Gualaceo, 500 m²',
       undefined,
       true,
-      true,
+      'quiere_vender',
     );
     expect(core.pauseLead).toHaveBeenCalledWith('lead-1', 'quiere_vender');
     const [first, second] = res.nota_interna.split('\n');
@@ -738,6 +830,43 @@ describe('AgentToolsService.handoff', () => {
       'user-1',
       'Cliente quiere vender su propiedad',
       expect.stringContaining('Bullcay'),
+      expect.anything(),
+      { push: true },
+    );
+  });
+
+  it('oferta concreta: pausa al asistente, no responde y el asesor recibe el valor y la propiedad', async () => {
+    const { service, core } = makeWorld({
+      turn: [{ content: 'le doy 70.000 de contado' }],
+    });
+    const res = await service.handoff(
+      { ...claims, mids: ['m1'] },
+      'oferta de $70.000 de contado por la casa en Certag',
+      undefined,
+      false,
+      'oferta_concreta',
+    );
+    expect(res.sinRespuesta).toBe(true);
+    expect(core.pauseLead).toHaveBeenCalledWith('lead-1', 'oferta_concreta');
+    expect(res.nota_interna.split('\n')[0]).toContain('OFERTA CONCRETA');
+    expect(res.nota_interna).toContain(
+      'oferta de $70.000 de contado por la casa en Certag',
+    );
+    expect(res.nota_interna).toContain('«le doy 70.000 de contado»');
+    expect(res.nota_interna).toContain('en espera');
+    expect(core.addEvent).toHaveBeenCalledWith(
+      'lead-1',
+      'traspaso',
+      expect.objectContaining({
+        oferta: true,
+        pregunta: 'le doy 70.000 de contado',
+      }),
+      'bot',
+    );
+    expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith(
+      'user-1',
+      'Cliente hizo una oferta',
+      expect.stringContaining('$70.000'),
       expect.anything(),
       { push: true },
     );
@@ -812,8 +941,17 @@ describe('AgentToolsService.handoff', () => {
 
     it('lleva el resumen del agente, lo guarda en el historial y no llama a la IA', async () => {
       const { service, core, noteAi } = makeWorld();
-      const res = await service.handoff(turn, 'quiere hablar con Bryan', undefined, false, false, 'Busca terreno en Paute y quiere negociar en persona.');
-      expect(res.nota_interna).toContain('Resumen: Busca terreno en Paute y quiere negociar en persona.');
+      const res = await service.handoff(
+        turn,
+        'quiere hablar con Bryan',
+        undefined,
+        false,
+        null,
+        'Busca terreno en Paute y quiere negociar en persona.',
+      );
+      expect(res.nota_interna).toContain(
+        'Resumen: Busca terreno en Paute y quiere negociar en persona.',
+      );
       expect(noteAi.summarize).not.toHaveBeenCalled();
       expect(core.addEvent).toHaveBeenCalledWith('lead-1', 'traspaso', expect.objectContaining({ resumen: 'Busca terreno en Paute y quiere negociar en persona.' }), 'bot');
       expect(core.notifyOwnerOrAdmins).toHaveBeenCalledWith('user-1', expect.any(String), expect.stringContaining('Busca terreno en Paute'), expect.anything(), { push: true });
@@ -844,6 +982,21 @@ describe('AgentToolsService.handoff', () => {
       expect(empresa.nota_interna).toContain('Véala en este chat');
     });
 
+    it('un documento también pasa a una persona, con un mensaje breve al cliente', async () => {
+      const pdf = { content: '[file]', attachments: [{ type: 'file' }] };
+      const { service } = makeWorld({ turn: [pdf] });
+      expect(await service.turnHasImages(turn)).toBe(true);
+      const res = await service.handoff(
+        turn,
+        'envió documentos para el crédito',
+        undefined,
+        true,
+      );
+      expect(res.sinRespuesta).toBe(false);
+      expect(res.nota_interna).toContain('📎 Archivo');
+      expect(res.nota_interna).not.toContain('[file]');
+    });
+
     it('imagen que no se pudo describir: la nota igual avisa', async () => {
       const { service } = makeWorld({ turn: [{ content: '[image]', attachments: [{ type: 'image' }] }] });
       expect((await service.handoff(turn, 'x motivo')).nota_interna).toContain('no se pudo describir');
@@ -859,7 +1012,13 @@ describe('AgentToolsService.handoff', () => {
 
     it('quien quiere vender y manda una foto sigue en espera, sin respuesta', async () => {
       const { service } = makeWorld({ turn: [photo] });
-      const res = await service.handoff(turn, 'vende un terreno', undefined, true, true);
+      const res = await service.handoff(
+        turn,
+        'vende un terreno',
+        undefined,
+        true,
+        'quiere_vender',
+      );
       expect(res.sinRespuesta).toBe(true);
       expect(res.nota_interna.split('\n')[0]).toContain('QUIERE VENDER');
       expect(res.nota_interna).toContain('🖼️ Imagen');
@@ -907,13 +1066,16 @@ describe('AgentToolsService.companyInfo', () => {
     {
       topic: 'pagos',
       question: '¿Hay opción de crédito hipotecario?',
-      answer: 'Podemos orientar para un crédito con la Cooperativa JEP.',
+      answer: 'Podemos orientarle para un crédito hipotecario.',
     },
   ];
-  const world = () => {
+  const creditFindMany = jest.fn();
+  const world = (institutions: object[] = []) => {
     const { service, prisma } = makeWorld();
+    creditFindMany.mockReset().mockResolvedValue(institutions);
     Object.assign(prisma, {
       configuration: { findFirst: jest.fn(async () => null) },
+      creditInstitution: { findMany: creditFindMany },
       companyFaq: {
         findMany: jest.fn(
           async ({ where }: { where: { topic?: string; isActive: boolean } }) => {
@@ -930,6 +1092,8 @@ describe('AgentToolsService.companyInfo', () => {
       null as never,
       null as never,
       null as never,
+      null as never,
+      null as never,
     );
   };
 
@@ -941,4 +1105,153 @@ describe('AgentToolsService.companyInfo', () => {
       expect(JSON.stringify(res.preguntas_frecuentes)).toContain('3%');
     },
   );
+
+  it('entrega las instituciones de crédito activas con su tasa y condiciones', async () => {
+    const res = await world([
+      {
+        name: 'Cooperativa A',
+        interestRate: new Prisma.Decimal('9.50'),
+        financingPercent: new Prisma.Decimal('70.00'),
+        conditions: 'Hasta 15 años plazo.',
+      },
+      {
+        name: 'Banco B',
+        interestRate: null,
+        financingPercent: null,
+        conditions: null,
+      },
+    ]).company({ conversationToken: 't' });
+    expect(res.instituciones_credito).toEqual([
+      {
+        nombre: 'Cooperativa A',
+        tasa_interes_anual: '9,5%',
+        financia_hasta: '70% del valor que determine el perito en el avalúo',
+        capital_propio_desde: '30%',
+        condiciones: 'Hasta 15 años plazo.',
+      },
+      {
+        nombre: 'Banco B',
+        tasa_interes_anual: null,
+        financia_hasta: null,
+        capital_propio_desde: null,
+        condiciones: null,
+      },
+    ]);
+    expect(creditFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+    );
+  });
+
+  it('sin instituciones cargadas entrega la lista vacía', async () => {
+    const res = await world().company({ conversationToken: 't' });
+    expect(res.instituciones_credito).toEqual([]);
+  });
+});
+
+describe('AgentToolsService.scheduleFollowup', () => {
+  const ec = (iso: string) => new Date(`${iso}-05:00`);
+  const NOW = ec('2026-12-29T16:00:00'); // martes
+  const EVIDENCE = '11111111-1111-4111-8111-111111111111';
+  const make = (
+    over: { lid?: string; settings?: Record<string, unknown> } = {},
+  ) => {
+    const prisma = {
+      message: {
+        findUnique: jest.fn(async () => ({
+          content: 'mañana le aviso',
+          direction: 'IN',
+          conversation: { leadId: over.lid ?? 'lead-1' },
+        })),
+      },
+      lead: {
+        findUnique: jest.fn(async () => ({
+          id: 'lead-1',
+          client: null,
+          contactPreferences: null,
+        })),
+        update: jest.fn(async () => ({})),
+      },
+      leadCaptureSettings: {
+        findFirst: jest.fn(async () => ({
+          alertsSendHours: null,
+          nonWorkingDays: [],
+          ...over.settings,
+        })),
+      },
+    };
+    const core = { addEvent: jest.fn(async () => ({})) };
+    const service = new AgentToolsService(
+      prisma as never,
+      {} as never,
+      core as never,
+    );
+    const claims = {
+      sub: 'conversation' as const,
+      lid: 'lead-1',
+      cid: 'conv-1',
+      mids: [],
+      iat: 0,
+      exp: 0,
+    };
+    return {
+      prisma,
+      core,
+      run: (fecha: string) =>
+        service.scheduleFollowup(
+          claims,
+          { fecha, evidenceMessageId: EVIDENCE },
+          NOW,
+        ),
+    };
+  };
+
+  it('guarda el día que dijo el cliente, a la primera hora de envío', async () => {
+    const { run, prisma, core } = make();
+    await expect(run('2026-12-30')).resolves.toMatchObject({
+      ok: true,
+      dia: 'mañana',
+    });
+    const at = ec('2026-12-30T09:00:00');
+    expect(prisma.lead.update).toHaveBeenCalledWith({
+      where: { id: 'lead-1' },
+      data: { agreedFollowupAt: at },
+    });
+    expect(core.addEvent).toHaveBeenCalledWith(
+      'lead-1',
+      'seguimiento_acordado',
+      { para: at.toISOString(), evidencia: EVIDENCE },
+      'bot',
+    );
+  });
+
+  it('un domingo o feriado pasa al siguiente día de atención y lo dice', async () => {
+    const { run } = make({
+      settings: { nonWorkingDays: [new Date('2027-01-04T00:00:00Z')] },
+    });
+    await expect(run('2027-01-03')).resolves.toMatchObject({
+      ok: true,
+      dia: 'la próxima semana el día martes',
+    });
+  });
+
+  it('hoy, una fecha pasada, inexistente o a más de 60 días: no agenda nada', async () => {
+    const { run, prisma } = make();
+    for (const fecha of [
+      '2026-12-29',
+      '2026-12-01',
+      '2027-02-31',
+      '2027-03-15',
+    ])
+      await expect(run(fecha)).resolves.toMatchObject({ ok: false });
+    expect(prisma.lead.update).not.toHaveBeenCalled();
+  });
+
+  it('solo con un mensaje real de este cliente', async () => {
+    await expect(
+      make({ lid: 'otro' }).run('2026-12-30'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

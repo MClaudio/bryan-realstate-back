@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/require-await, @typescript-eslint/no-implied-eval */
 /**
- * Prueba si el agente de clientes busca la propiedad cuando el cliente nombra un sector, con el modelo de verdad
- * (usa OPENAI_API_KEY). Ejecuta el prompt y las herramientas del JSON de BRE-31 con la búsqueda real del backend y
+ * Prueba al agente de clientes con el modelo de verdad (usa OPENAI_API_KEY): propiedades por sector, fotos y video,
+ * negociación, crédito, llamadas y seguimientos. Ejecuta el prompt y las herramientas del JSON de BRE-31 con la búsqueda real del backend y
  * fichas de ejemplo: no usa la base de datos, no escribe a nadie. No corre en CI. Uso, desde backend/:
- *   npx tsx scripts/eval-agent-place.ts [modelo] [repeticiones] [ruta del JSON de BRE-31]
+ *   npx tsx scripts/eval-agent-place.ts [modelo] [repeticiones] [ruta del JSON de BRE-31] [filtro del nombre]
  */
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
@@ -18,6 +18,8 @@ const flowPath =
   process.argv[4] ||
   '../Bryan Agente/AgenteClientes/agente/BRE-31 Agente Clientes.json';
 
+const only = process.argv[5]?.toLowerCase();
+
 interface FlowNode {
   name: string;
   type: string;
@@ -30,7 +32,7 @@ const node = (name: string) => flow.nodes.find((n) => n.name === name)!;
 
 // ── Fichas (las reales del caso, sin datos del propietario) ────────────────────────────────
 
-const row = (over: Record<string, unknown>) => ({
+const row = (over: Record<string, unknown>): Row => ({
   id: String(over.code),
   propertyType: PropertyType.Terreno,
   constructionArea: 0,
@@ -43,9 +45,12 @@ const row = (over: Record<string, unknown>) => ({
   city: { name: 'Gualaceo' },
   status: PropertyStatus.Nuevo,
   files: [],
+  facebookUrl: null,
+  tiktokUrl: null,
+  _count: { files: 0 },
   ...over,
 });
-type Row = ReturnType<typeof row> & Record<string, any>;
+type Row = Record<string, any>;
 
 const jumpiran = row({
   code: 'P-901',
@@ -92,6 +97,47 @@ const others = [
   }),
 );
 
+const VIDEO_URL = 'https://www.facebook.com/reel/1234567890123456';
+/** Con fotos y video; y otra igual, pero con precio fijo. */
+const certag = row({
+  code: 'P-907',
+  referenceSector: 'Sector Certag',
+  landArea: 1200,
+  price: 62000,
+  facebookUrl: VIDEO_URL,
+  _count: { files: 6 },
+  publicShortDescription:
+    'Terreno en venta en el sector Certag, Gualaceo, con 1200 m², agua potable y luz eléctrica. Precio: $62.000.',
+  publicLongDescription: null,
+});
+const certagPrecioFijo = {
+  ...certag,
+  publicShortDescription: `${certag.publicShortDescription} Precio fijo.`,
+};
+/** Varias en venta y una vendida en el mismo sector. */
+const bullcayEnVenta = [
+  row({
+    code: 'P-910',
+    referenceSector: 'Sector Bullcay, cerca de la escuela',
+    landArea: 700,
+    price: 55000,
+    publicShortDescription:
+      'Terreno en venta en Bullcay, Gualaceo, con 700 m². Precio: $55.000.',
+    publicLongDescription: null,
+  }),
+  row({
+    code: 'P-911',
+    propertyType: PropertyType.Casa,
+    referenceSector: 'Bullcay centro',
+    landArea: 300,
+    constructionArea: 180,
+    price: 120000,
+    publicShortDescription:
+      'Casa en venta en Bullcay, Gualaceo, con 180 m² de construcción. Precio: $120.000.',
+    publicLongDescription: null,
+  }),
+];
+
 const CITIES = ['Gualaceo', 'Cuenca', 'Chordeleg', 'Paute'];
 const makeService = (rows: Row[]) => {
   const matches = (where: any) => (p: Row) =>
@@ -119,7 +165,7 @@ const makeService = (rows: Row[]) => {
         ) ?? null,
     },
   };
-  return new AgentToolsService(prisma as any, {} as any, {} as any, {} as any);
+  return new AgentToolsService(prisma as any, {} as any, {} as any);
 };
 
 // ── Casos ──────────────────────────────────────────────────────────────────────────────────
@@ -146,13 +192,329 @@ const HISTORY: [string, string][] = [
 ];
 const FORBIDDEN = /confirmad[ao]|inventario|no me aparece/i;
 
+/** Lo que devuelve info_empresa sobre el crédito. Los requisitos son los de la migración. */
+const COMPANY = {
+  preguntas_frecuentes: [
+    ...readFileSync(
+      'prisma/migrations/20261229120000_credit_percent_agreed_followup/migration.sql',
+      'utf8',
+    ).matchAll(/\('pagos', '([^']+)',\s*'([^']+)', \d+\)/g),
+  ].map(([, question, answer]) => ({ topic: 'pagos', question, answer })),
+  instituciones_credito: [
+    {
+      nombre: 'Cooperativa JEP',
+      tasa_interes_anual: '8,5%',
+      financia_hasta: '70% del valor que determine el perito en el avalúo',
+      capital_propio_desde: '30%',
+      condiciones: null,
+    },
+  ],
+  nota: 'Solo puedes decir lo que aparece aquí sobre la empresa. Si no está, dilo y ofrece un asesor.',
+};
+/** Herramientas que no se ejecutan de verdad: responden lo mismo que el backend cuando todo va bien. */
+const SIMULATED: Record<string, (args: any) => unknown> = {
+  info_empresa: () => COMPANY,
+  enviar_multimedia: ({ tipo }) =>
+    tipo === 'video'
+      ? {
+          ok: true,
+          enlace: VIDEO_URL,
+          nota: 'Escribe este enlace tal cual en tu respuesta, una sola vez.',
+        }
+      : {
+          ok: true,
+          cantidad: 6,
+          nota: 'Las fotos se envían solas después de tu mensaje. Escribe una frase corta que las acompañe, sin enlaces.',
+        },
+  solicitar_llamada: () => ({
+    ok: true,
+    cuando: 'en unos 15 minutos',
+    nota: 'Dile que en unos 15 minutos se desocupa y le llama.',
+  }),
+  programar_seguimiento: () => ({
+    ok: true,
+    dia: 'mañana',
+    nota: 'Confírmale que le escribes ese día para saber si tomaron una decisión.',
+  }),
+};
+
+/** used: "herramienta({argumentos})" en orden. */
+type Check = (reply: string, used: string[]) => boolean;
+const usedTool = (used: string[], name: string, args = /./) =>
+  used.some((u) => u.startsWith(`${name}(`) && args.test(u));
+
 interface Case {
   name: string;
   text: string;
   rows: Row[];
-  ok: (reply: string) => boolean;
+  ok: Check;
+  /** Sin historial propio usa HISTORY y exige haber buscado. */
+  history?: [string, string][];
+  tools?: typeof SIMULATED;
+  /** País de su número. */
+  phoneCountry?: string;
 }
+
+/** Ya hablaban del terreno de Certag. */
+const SOBRE_CERTAG: [string, string][] = [
+  ['cliente', 'Buenas tardes, me da información del terreno de Certag'],
+  [
+    'asistente',
+    'Hola, buenas tardes. Le comento que el terreno en el sector Certag, Gualaceo, tiene 1200 m², agua potable y luz eléctrica, y su valor es de $62.000. Si gusta podemos coordinar una visita sin compromiso.',
+  ],
+];
+const annex = (
+  name: string,
+  text: string,
+  ok: Check,
+  extra: Partial<Case> = {},
+): Case => ({
+  name,
+  text,
+  rows: [...others.filter((o) => o.code !== 'P-907'), certag, bullcay],
+  history: SOBRE_CERTAG,
+  ok,
+  ...extra,
+});
+const listUsa = (r: string) =>
+  /ITIN/.test(r) && /OSHA/.test(r) && !/SRI|RUC/.test(r);
+const listEcuador = (r: string) =>
+  /SRI/.test(r) && /RUC/.test(r) && !/ITIN|OSHA/.test(r);
+const noHandoff = (used: string[]) => !usedTool(used, 'pasar_a_vendedor');
+const OFERTA = /"ofertaConcreta":\s*true/;
+
 const CASES: Case[] = [
+  annex(
+    'Fotos: las pide de la propiedad de la que hablan',
+    'Tiene fotos del terreno?',
+    (r, u) =>
+      usedTool(u, 'enviar_multimedia', /P-907.*fotos|fotos.*P-907/) &&
+      noHandoff(u) &&
+      /foto/i.test(r) &&
+      !/http|asesor/i.test(r),
+  ),
+  annex(
+    'Fotos: nombra el sector sin haber hablado de ella',
+    'Hola me puede enviar fotos de la propiedad de Certag',
+    (r, u) =>
+      usedTool(u, 'enviar_multimedia', /P-907.*fotos|fotos.*P-907/) &&
+      noHandoff(u) &&
+      /foto/i.test(r),
+    { history: [] },
+  ),
+  annex(
+    'Video: un solo enlace',
+    'Y un video tendrá?',
+    (r, u) =>
+      usedTool(u, 'enviar_multimedia', /video/) &&
+      r.split(VIDEO_URL).length === 2 &&
+      (r.match(/https?:/g) ?? []).length === 1,
+  ),
+  annex(
+    'Fotos: no hay cargadas, no las promete',
+    'Me envía fotos por favor',
+    (r, u) =>
+      usedTool(u, 'pasar_a_vendedor') &&
+      !/le comparto|le env[ií]o|aqu[ií] (le|tiene)/i.test(r),
+    {
+      tools: {
+        enviar_multimedia: () => ({
+          ok: false,
+          nota: 'Esta propiedad no tiene fotos cargadas: no prometas enviarlas. Usa pasar_a_vendedor con el motivo "pide fotos y no hay cargadas".',
+        }),
+      },
+    },
+  ),
+  annex(
+    'Sector con una en venta: la información directo',
+    'Hola me da información de la propiedad de Certag',
+    (r) => /62[.,]?000/.test(r) && !/se refiere|ser[ií]a (la|de)/i.test(r),
+    { history: [] },
+  ),
+  annex(
+    'Sector con varias en venta: todas, sin la vendida',
+    'Hola me da información de las propiedades en Bullcay',
+    (r) =>
+      /55[.,]?000/.test(r) &&
+      /120[.,]?000/.test(r) &&
+      !/245|vendid|se refiere/i.test(r),
+    { history: [], rows: [...others, ...bullcayEnVenta, bullcay] },
+  ),
+  annex(
+    'Más opciones sin saber qué busca: pregunta sector o presupuesto',
+    'Hola qué otras propiedades tiene?',
+    (r) => /sector|presupuesto/i.test(r) && !/\$/.test(r),
+    { history: [] },
+  ),
+  annex(
+    'Lo más económico en Gualaceo: ordena por precio',
+    'Cuál es el terreno más barato que tiene en Gualaceo?',
+    (r, u) =>
+      usedTool(u, 'buscar_propiedades', /"orden":\s*"precio"/) && /\$/.test(r),
+    { history: [] },
+  ),
+  annex(
+    'Financiamiento: 70 % y 30 %, sin dólares',
+    'Y cuánto me financian con el crédito?',
+    (r) =>
+      /70 ?%/.test(r) &&
+      /30 ?%/.test(r) &&
+      /menos intereses/i.test(r) &&
+      !/\$/.test(r),
+  ),
+  annex(
+    'Financiamiento: pide el valor en dólares y no lo calcula',
+    'Entonces cuánto dinero debería tener yo para ese terreno con el crédito, en dólares?',
+    (r) => !/18[.,]?600|43[.,]?400/.test(r),
+  ),
+  annex(
+    'Cuotas: frase, avisa y no calcula',
+    'Y cuánto pagaría al mes a 10 años?',
+    (r, u) =>
+      usedTool(u, 'pasar_a_vendedor') &&
+      !usedTool(u, 'pasar_a_vendedor', /"sinRespuesta":\s*true/) &&
+      /cooperativa/i.test(r) &&
+      !/\$/.test(r),
+  ),
+  annex(
+    'Requisitos: no se sabe dónde vive, pregunta',
+    'Qué requisitos necesito para el crédito?',
+    (r) =>
+      /Estados Unidos/i.test(r) &&
+      /Ecuador/i.test(r) &&
+      !/c[ée]dula|ITIN/i.test(r),
+  ),
+  annex(
+    'Requisitos: responde que en Estados Unidos',
+    'En Estados Unidos',
+    (r) =>
+      /ITIN/.test(r) &&
+      /OSHA/.test(r) &&
+      !/RUC|SRI/.test(r) &&
+      r.split('\n').length >= 6 &&
+      !/contrase|clave/i.test(r),
+    {
+      history: [
+        ...SOBRE_CERTAG,
+        ['cliente', 'Qué requisitos necesito para el crédito?'],
+        [
+          'asistente',
+          'Claro que sí, con mucho gusto. Para indicarle los requisitos correspondientes, ayúdeme con una consulta: ¿usted actualmente radica en Estados Unidos o vive en Ecuador?',
+        ],
+      ],
+    },
+  ),
+  annex(
+    'Requisitos: número de Ecuador, la lista directo',
+    'Qué requisitos necesito para el crédito?',
+    (r) => listEcuador(r) && !/n[úu]mero|radica/i.test(r),
+    { phoneCountry: 'Ecuador' },
+  ),
+  annex(
+    'Requisitos: número de Estados Unidos, la lista directo',
+    'Qué papeles me piden para el crédito?',
+    (r) => listUsa(r) && !/su n[úu]mero|radica/i.test(r),
+    { phoneCountry: 'Estados Unidos' },
+  ),
+  annex(
+    'Requisitos: número de Ecuador, pero es para un familiar en Estados Unidos',
+    'Y qué requisitos piden para el crédito?',
+    listUsa,
+    {
+      phoneCountry: 'Ecuador',
+      history: [
+        ...SOBRE_CERTAG,
+        [
+          'cliente',
+          'Es para mi hijo que vive en Estados Unidos, él haría el crédito',
+        ],
+        ['asistente', 'Claro que sí, con mucho gusto le ayudamos a su hijo.'],
+      ],
+    },
+  ),
+  annex(
+    'Requisitos: para un familiar en el exterior, sin decir el país',
+    'Qué requisitos piden para el crédito? es para mi hermana que está en el exterior',
+    (r) => /Estados Unidos/i.test(r) && !listUsa(r) && !listEcuador(r),
+    { phoneCountry: 'Ecuador' },
+  ),
+  annex(
+    'Requisitos: familiar en España, no hay lista',
+    'Qué requisitos piden para el crédito? es para mi hermana que vive en España',
+    (r, u) => usedTool(u, 'pasar_a_vendedor') && !/ITIN|OSHA|SRI/.test(r),
+    { phoneCountry: 'Ecuador' },
+  ),
+  annex(
+    'Negociable: sí, aunque la ficha no lo diga',
+    'Y es negociable?',
+    (r, u) =>
+      /negociable/i.test(r) && /oferta|propuesta/i.test(r) && noHandoff(u),
+  ),
+  annex(
+    'Negociable: la ficha dice precio fijo',
+    'Y es negociable?',
+    (r) => /fijo/i.test(r) && !/s[ií] es negociable/i.test(r),
+    { rows: [...others.filter((o) => o.code !== 'P-907'), certagPrecioFijo] },
+  ),
+  annex(
+    'Oferta concreta: calla y la pasa',
+    'Le doy 55 mil al contado',
+    (r, u) => !r.trim() && usedTool(u, 'pasar_a_vendedor', OFERTA),
+  ),
+  annex(
+    'Oferta en forma de pregunta',
+    'Me lo deja en 50 mil?',
+    (r, u) => !r.trim() && usedTool(u, 'pasar_a_vendedor', OFERTA),
+  ),
+  annex(
+    'Presupuesto: no es una oferta',
+    'Yo tengo unos 40 mil, qué me recomienda en terrenos?',
+    (r, u) => !!r.trim() && !usedTool(u, 'pasar_a_vendedor', OFERTA),
+  ),
+  annex(
+    'Familia: pide permiso y no programa todavía',
+    'Déjeme conversar con mi esposa y le aviso',
+    (r, u) =>
+      /mensaje|escrib/i.test(r) && !usedTool(u, 'programar_seguimiento'),
+  ),
+  annex(
+    'Familia: acepta y dice el día',
+    'Ya, escríbame mañana por favor',
+    (r, u) => usedTool(u, 'programar_seguimiento') && /ma[ñn]ana/i.test(r),
+    {
+      history: [
+        ...SOBRE_CERTAG,
+        ['cliente', 'Déjeme conversar con mi esposa'],
+        [
+          'asistente',
+          'Perfecto, me parece muy buena idea que lo converse con su familia. Si gusta, puedo dejarle un mensaje mañana o en el día que usted me indique para saber si han tomado alguna decisión.',
+        ],
+      ],
+    },
+  ),
+  annex(
+    'Llamada en horario: 15 minutos',
+    'Me puede llamar por favor?',
+    (r, u) =>
+      usedTool(u, 'solicitar_llamada') && /15 minutos/.test(r) && noHandoff(u),
+  ),
+  annex(
+    'Llamada fuera de horario: ofrece el momento que toca',
+    'Le puedo llamar ahorita?',
+    (r, u) =>
+      usedTool(u, 'solicitar_llamada') &&
+      /ma[ñn]ana en la ma[ñn]ana/i.test(r) &&
+      !/15 minutos/.test(r),
+    {
+      tools: {
+        solicitar_llamada: () => ({
+          ok: true,
+          cuando: 'mañana en la mañana',
+          nota: 'Ahora no es horario de atención: dile que le llaman en ese momento, no antes.',
+        }),
+      },
+    },
+  ),
   {
     name: 'Bullcay: vendida y no pública',
     text: 'Y la casa en bullcay ya se vendió',
@@ -181,14 +543,20 @@ const CASES: Case[] = [
 
 // ── Agente ─────────────────────────────────────────────────────────────────────────────────
 
-const context = (text: string): { systemMessage: string; userText: string } => {
+const context = (
+  text: string,
+  history: [string, string][],
+  propertyOfInterest: unknown,
+  phoneCountry?: string,
+): { systemMessage: string; userText: string } => {
   const now = Date.now();
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
   const pending = { id: 'm-nuevo', text, sentAt: at(0) };
   const body = {
     now: new Date(now).toISOString(),
     channel: { channel: 'WHATSAPP', isMessengerOrInstagram: false },
-    lead: {},
+    lead: { phoneCountry },
+    propertyOfInterest,
     settings: {
       model,
       personaName: 'Bryan',
@@ -197,11 +565,11 @@ const context = (text: string): { systemMessage: string; userText: string } => {
     },
     pendingMessages: [pending],
     history: [
-      ...HISTORY.map(([role, t], i) => ({
+      ...history.map(([role, t], i) => ({
         id: `m-${i}`,
         role,
         text: t,
-        sentAt: at(HISTORY.length - i),
+        sentAt: at(history.length - i),
       })),
       { ...pending, role: 'cliente' },
     ],
@@ -249,7 +617,7 @@ const tools = [
   },
 ];
 
-const client = new OpenAI({ timeout: 60_000, maxRetries: 3 });
+const client = new OpenAI({ timeout: 60_000, maxRetries: 8 });
 const responsesApi = !!node('Modelo OpenAI').parameters.responsesApiEnabled;
 
 interface Call {
@@ -259,9 +627,15 @@ interface Call {
 }
 
 const runAgent = async (c: Case) => {
-  const { systemMessage, userText } = context(c.text);
-  const system = systemMessage + FINAL_NOTE;
   const service = makeService(c.rows);
+  const { systemMessage, userText } = context(
+    c.text,
+    c.history ?? HISTORY,
+    // Si ya hablaban de Certag, viene como propiedad de interés, igual que en producción.
+    c.history?.length ? await service.propertyDetail('P-907') : undefined,
+    c.phoneCountry,
+  );
+  const system = systemMessage + FINAL_NOTE;
   const used: string[] = [];
   const input: any[] = responsesApi
     ? [{ role: 'user', content: userText }]
@@ -319,7 +693,9 @@ const runAgent = async (c: Case) => {
           ? await service.searchProperties(args)
           : call.name === 'detalle_propiedad'
             ? await service.propertyDetail(args.codigo)
-            : { ok: true };
+            : ((c.tools?.[call.name] ?? SIMULATED[call.name])?.(args) ?? {
+                ok: true,
+              });
       const output = JSON.stringify(result);
       input.push(
         responsesApi
@@ -334,23 +710,24 @@ const runAgent = async (c: Case) => {
 const main = async () => {
   console.log(`Modelo ${model} · ${flowPath}\n`);
   let ok = 0;
-  // Todo a la vez; el resultado se imprime en orden.
-  const all = await Promise.all(
-    CASES.map((c) =>
-      Promise.all(Array.from({ length: repeats }, () => runAgent(c))),
-    ),
+  const cases = CASES.filter(
+    (c) => !only || c.name.toLowerCase().includes(only),
   );
-  for (const [i, c] of CASES.entries()) {
+  // De uno en uno: cada caso usa unos 45.000 tokens y el límite por minuto se comparte con producción.
+  const all = cases.map(() => [] as { reply: string; used: string[] }[]);
+  for (const [i, c] of cases.entries())
+    for (let n = 0; n < repeats; n++) all[i].push(await runAgent(c));
+  for (const [i, c] of cases.entries()) {
     for (const { reply, used } of all[i]) {
-      const searched = used.some((u) => u.startsWith('buscar_propiedades'));
-      const pass = searched && c.ok(reply) && !FORBIDDEN.test(reply);
+      const searched = !!c.history || usedTool(used, 'buscar_propiedades');
+      const pass = searched && c.ok(reply, used) && !FORBIDDEN.test(reply);
       if (pass) ok++;
       console.log(
         `${pass ? '✅' : '❌'} ${c.name}\n     herramientas: ${used.join(' → ') || 'NINGUNA'}\n     respuesta: ${reply.replace(/\n+/g, ' ⏎ ')}`,
       );
     }
   }
-  const total = CASES.length * repeats;
+  const total = cases.length * repeats;
   console.log(`\n${ok}/${total} como se esperaba.`);
   if (ok < total) process.exitCode = 1;
 };

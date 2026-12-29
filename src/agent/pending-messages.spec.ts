@@ -36,6 +36,17 @@ describe('mensajes por responder cuando el asistente dejó una pregunta a un ase
     expect(ids(splitPending(history, silenced).pending)).toEqual(['q2']);
   });
 
+  it('lo que escribe mientras se le envían las fotos no se da por atendido', () => {
+    const history = [
+      m('q1', 'CONTACT'),
+      m('b1', 'BOT'),
+      { ...m('f1', 'BOT'), content: '[image]' },
+      m('q2', 'CONTACT'),
+      { ...m('f2', 'BOT'), content: '[image]' },
+    ];
+    expect(ids(splitPending(history, new Set()).pending)).toEqual(['q2']);
+  });
+
   it('sigue marcada aunque el asistente responda otra cosa, hasta que escriba un asesor', () => {
     const history = [m('q1', 'CONTACT'), m('q2', 'CONTACT'), m('b1', 'BOT')];
     const silenced = new Set(['q1']);

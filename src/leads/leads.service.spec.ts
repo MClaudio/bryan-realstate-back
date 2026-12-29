@@ -496,6 +496,7 @@ describe('LeadsService: chats que lleva un asesor', () => {
   const makeQueue = (
     rows: ReturnType<typeof row>[],
     visible = rows.map((r) => r.leadId),
+    facts: Record<string, unknown>[] = [],
   ) => {
     const lead = (id: string) => ({
       ...baseLead,
@@ -514,7 +515,9 @@ describe('LeadsService: chats que lleva un asesor', () => {
             : [{ assigneeName: null }],
     });
     const prisma = {
-      $queryRaw: jest.fn(async () => rows),
+      $queryRaw: jest.fn(async (query: { sql: string }) =>
+        query.sql.includes('"clientWrote"') ? facts : rows,
+      ),
       lead: {
         findMany: jest.fn(async (_args: { where: unknown }) =>
           visible.map(lead),
@@ -610,6 +613,37 @@ describe('LeadsService: chats que lleva un asesor', () => {
     const { items } = await service.list({});
     expect(items.map((i) => i.botPaused)).toEqual([true, false]);
     expect(items[0]).not.toHaveProperty('conversations');
+  });
+
+  it('marca los que llevan más de 2 h quietos, contestados o no, y filtra por ellos', async () => {
+    const quiet = {
+      leadId: 'contestado',
+      stage: LeadStage.CONTACTADO,
+      firstContactAt: at('08:00'),
+      firstResponseAt: at('08:01'),
+      followupsStopped: false,
+      lastDirection: 'OUT',
+      lastMessageAt: at('10:30'),
+      lastResolved: false,
+      clientWrote: true,
+      appointmentAt: null,
+    };
+    const { service, prisma } = makeQueue(
+      [row('contestado', { lastAgentAt: at('10:30') })],
+      ['contestado'],
+      [quiet],
+    );
+    const attention = { kind: 'RETOMAR', since: at('10:30') };
+    const queue = await service.humanQueue({});
+    expect(queue.answered[0]).toMatchObject({ attention });
+    expect(queue.attentionCount).toBe(1);
+
+    prisma.lead.findMany.mockClear();
+    const { items } = await service.list({ unattended: 'true' });
+    expect(items[0]).toMatchObject({ attention, unattended: true });
+    expect(prisma.lead.findMany.mock.calls[0][0].where).toEqual({
+      id: { in: ['contestado'] },
+    });
   });
 
   it('la lista dice qué asesor lleva el chat: el de Chatwoot o, si no hay, el del lead', async () => {

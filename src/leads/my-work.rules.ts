@@ -20,8 +20,12 @@ export const NO_APPOINTMENT_DAYS = 2;
  */
 export const ADVISOR_CHECK_EVENT = 'seguimiento_asesor_manual';
 
+/** Días que se recuerda una llamada prometida que nadie marcó como hecha. */
+export const CALL_REMINDER_DAYS = 14;
+
 /** Avisos de "Te toca a ti", en el orden en que se muestran. */
 export const TASK_KINDS = [
+  'LLAMAR',
   'RESPONDER',
   'CITA',
   'DECISION',
