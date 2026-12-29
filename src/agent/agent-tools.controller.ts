@@ -18,6 +18,8 @@ import { REDIS_CLIENT } from '../redis/redis.module';
 import { InternalAuthGuard } from '../internal/internal-auth.guard';
 import { CaptureCoreService } from '../lead-capture/capture-core.service';
 import { AgentToolsService } from './agent-tools.service';
+import { AgentCallbackService } from './agent-callback.service';
+import { AgentMediaService } from './agent-media.service';
 import { AgentCalendarService } from './agent-calendar.service';
 import type { ConversationClaims } from './conversation-token';
 import { ConversationTokenGuard } from './conversation-token.guard';
@@ -28,12 +30,17 @@ import {
   CompanyInfoDto,
   AvailabilityDto,
   BookAppointmentDto,
+  CallRequestDto,
   HandoffDto,
+  MediaPhotoDto,
+  MediaRequestDto,
+  MediaSentDto,
   NotifyAdvisorDto,
   PropertyDetailDto,
   RegisterAppointmentDto,
   ReplySentDto,
   SaveLeadDataDto,
+  ScheduleFollowupDto,
   SearchPropertiesDto,
   ValidateReplyDto,
   AgentBaseDto,
@@ -45,6 +52,8 @@ type Req = { conversation: ConversationClaims };
 const blockReasonKey = (cid: string) => `bre:agent-block-reason:${cid}`;
 /** Traspaso sin respuesta en este turno: /reply/validate no devuelve ningún mensaje para el cliente. */
 const silentKey = (cid: string) => `bre:agent-silent:${cid}`;
+/** Acompaña las fotos si el agente las pidió y no escribió nada. */
+const PHOTOS_ACK = 'Con gusto, aquí le comparto las fotos.';
 /** Para el cliente que envió una imagen, si el agente no redactó nada. */
 const IMAGE_ACK = 'Con gusto, permítame revisarlo y en breve le escribimos.';
 
@@ -63,6 +72,8 @@ export class AgentToolsController {
     private readonly core: CaptureCoreService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly replyAudit: ReplyAuditService,
+    private readonly media: AgentMediaService,
+    private readonly callback: AgentCallbackService,
   ) {}
 
   @Post('properties/search')
@@ -75,6 +86,26 @@ export class AgentToolsController {
   @HttpCode(200)
   detail(@Req() req: Req, @Body() dto: PropertyDetailDto) {
     return this.tools.propertyDetail(dto.codigo, req.conversation);
+  }
+
+  /** Fotos (se envían después del texto) o el enlace del video de una propiedad. */
+  @Post('media/request')
+  @HttpCode(200)
+  mediaRequest(@Req() req: Req, @Body() dto: MediaRequestDto) {
+    return this.media.request(req.conversation, dto);
+  }
+
+  /** BRE-31 pide cada foto, la envía por el canal del cliente e informa en media/sent. */
+  @Post('media/photo')
+  @HttpCode(200)
+  mediaPhoto(@Req() req: Req, @Body() dto: MediaPhotoDto) {
+    return this.media.photo(req.conversation, dto.index);
+  }
+
+  @Post('media/sent')
+  @HttpCode(200)
+  mediaSent(@Req() req: Req, @Body() dto: MediaSentDto) {
+    return this.media.sent(req.conversation, dto);
   }
 
   @Post('company/info')
@@ -136,7 +167,11 @@ export class AgentToolsController {
       dto.motivo,
       detail ?? undefined,
       !!dto.sinRespuesta,
-      !!dto.quiereVender,
+      dto.quiereVender
+        ? 'quiere_vender'
+        : dto.ofertaConcreta
+          ? 'oferta_concreta'
+          : null,
       dto.resumen,
     );
     // Lo decide el servicio: si el cliente envió una imagen, sí se le responde algo breve.
@@ -150,6 +185,19 @@ export class AgentToolsController {
   @HttpCode(200)
   notifyAdvisor(@Req() req: Req, @Body() dto: NotifyAdvisorDto) {
     return this.tools.notifyAdvisor(req.conversation, dto.motivo);
+  }
+
+  /** El cliente pide que le llamen: avisa al asesor y dice qué se le puede prometer. */
+  @Post('call/request')
+  @HttpCode(200)
+  requestCall(@Req() req: Req, @Body() dto: CallRequestDto) {
+    return this.callback.request(req.conversation, dto.motivo);
+  }
+
+  @Post('followup/schedule')
+  @HttpCode(200)
+  scheduleFollowup(@Req() req: Req, @Body() dto: ScheduleFollowupDto) {
+    return this.tools.scheduleFollowup(req.conversation, dto);
   }
 
   @Post('alerts/subscribe')
@@ -182,7 +230,9 @@ export class AgentToolsController {
     const { lid, cid } = req.conversation;
     if (await this.redis.get(silentKey(cid)).catch(() => null)) {
       await this.redis.del(silentKey(cid)).catch(() => undefined);
+      await this.media.discard(req.conversation);
       return {
+        photos: 0,
         status: 'OK',
         messages: [] as string[],
         violations: [] as string[],
@@ -190,10 +240,21 @@ export class AgentToolsController {
         escalate: false,
       };
     }
+    const photos = await this.media.pendingPhotos(req.conversation);
     // El agente no escribió nada y tampoco dejó la consulta pendiente: no hay qué auditar.
     if (!dto.reply.trim()) {
+      if (photos)
+        return {
+          photos,
+          status: 'OK',
+          messages: [PHOTOS_ACK],
+          violations: [] as string[],
+          blockedStreak: 0,
+          escalate: false,
+        };
       const image = await this.tools.turnHasImages(req.conversation);
       return {
+        photos: 0,
         status: 'OK',
         messages: image ? [IMAGE_ACK] : ([] as string[]),
         violations: [] as string[],
@@ -213,6 +274,7 @@ export class AgentToolsController {
     const streakKey = `bre:agent-blocks:${cid}`;
     let blockedStreak = 0;
     if (result.status === 'BLOCKED') {
+      await this.media.discard(req.conversation);
       blockedStreak = await this.redis.incr(streakKey).catch(() => 1);
       await this.redis.expire(streakKey, 3600).catch(() => undefined);
       // El motivo viaja a /handoff (lo llama BRE-31 enseguida) para la nota interna. Si había un dato sensible,
@@ -273,6 +335,8 @@ export class AgentToolsController {
     });
 
     return {
+      /** Fotos que BRE-31 envía después de los mensajes (media/photo). */
+      photos: result.status === 'BLOCKED' ? 0 : photos,
       status: result.status,
       messages: result.status === 'BLOCKED' ? [handoffText] : result.messages,
       violations: result.violations,

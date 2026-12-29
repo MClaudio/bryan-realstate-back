@@ -205,7 +205,8 @@ export class AppointmentAdvisorNoticesService {
 
   // ── Envío ─────────────────────────────────────────────────────────────────────────────
 
-  private async send(phone: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  /** WhatsApp a alguien del equipo por la línea ADMIN. */
+  async send(phone: string, text: string): Promise<{ ok: true } | { ok: false; error: string }> {
     const line = await this.lines.byCode(WhatsappLineCode.ADMIN);
     if (!line?.isActive || !line.evolutionInstance) {
       return { ok: false, error: 'La línea ADMIN (Evolution) no está activa o no tiene instancia' };

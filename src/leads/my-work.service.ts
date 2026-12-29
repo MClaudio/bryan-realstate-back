@@ -3,9 +3,14 @@ import { AppointmentStatus, LeadStage, Prisma, UserType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfilesService } from '../profiles/profiles.service';
 import { CLOSED_STAGES } from '../lead-capture/capture-core.service';
+import {
+  CALL_DONE_EVENT,
+  CALL_PROMISED_EVENT,
+} from '../lead-capture/call-events';
 import { LeadsService } from './leads.service';
 import {
   ADVISOR_CHECK_EVENT,
+  CALL_REMINDER_DAYS,
   TaskKind,
   endOfEcuadorDay,
   leadTask,
@@ -106,7 +111,9 @@ export interface WorkItem {
     endsAt: Date;
     assignedUserId: string | null;
   } | null;
-  /** Último mensaje del cliente (solo en RESPONDER). */
+  /** Hora en que se le dijo al cliente que le llaman (solo en LLAMAR). */
+  callAt: Date | null;
+  /** Último mensaje del cliente (RESPONDER) o para qué quiere la llamada (LLAMAR). */
   message: string | null;
   chatwootUrl: string | null;
   process: { progress: number; missing: string | null } | null;
@@ -114,6 +121,7 @@ export interface WorkItem {
 export type WorkTask = WorkItem & { kind: TaskKind };
 
 interface LeadWork {
+  calls: WorkTask[];
   chats: WorkTask[];
   stageTasks: WorkTask[];
   negotiations: WorkItem[];
@@ -148,6 +156,7 @@ export class MyWorkService {
       seesLeads
         ? this.leadWork(team ? null : userId, now)
         : ({
+            calls: [],
             chats: [],
             stageTasks: [],
             negotiations: [],
@@ -158,6 +167,7 @@ export class MyWorkService {
     const upcoming = appointments.filter((a) => a.endsAt > now);
 
     const direct: WorkTask[] = [
+      ...leadWork.calls,
       ...leadWork.chats,
       ...overdue.map((a) => ({
         ...this.appointmentItem(a),
@@ -202,7 +212,8 @@ export class MyWorkService {
     const mine: Prisma.LeadWhereInput = ownerId
       ? { assignedUserId: ownerId }
       : {};
-    const [queue, counts, leads] = await Promise.all([
+    const [calls, queue, counts, leads] = await Promise.all([
+      this.pendingCalls(mine, now),
       this.leads.humanQueue(ownerId ? { assignedUserId: ownerId } : {}),
       this.prisma.lead.groupBy({
         by: ['stage'],
@@ -244,6 +255,7 @@ export class MyWorkService {
         property: q.property,
         advisor: q.assignedUser,
         appointment: null,
+        callAt: null,
         message: q.handoff?.question || q.clientMessage,
         chatwootUrl: q.chatwootUrl,
         process: null,
@@ -278,6 +290,7 @@ export class MyWorkService {
     }
 
     return {
+      calls,
       chats,
       stageTasks,
       negotiations: negotiations.sort((a, b) => +a.since - +b.since),
@@ -285,6 +298,41 @@ export class MyWorkService {
         counts.map((c) => [c.stage, c._count._all]),
       ),
     };
+  }
+
+  /** Llamadas prometidas a un cliente que nadie ha marcado como hechas. */
+  private async pendingCalls(
+    mine: Prisma.LeadWhereInput,
+    now: Date,
+  ): Promise<WorkTask[]> {
+    const events = await this.prisma.leadEvent.findMany({
+      where: {
+        type: { in: [CALL_PROMISED_EVENT, CALL_DONE_EVENT] },
+        createdAt: {
+          gte: new Date(now.getTime() - CALL_REMINDER_DAYS * 86_400_000),
+        },
+        lead: { ...mine, stage: { notIn: CLOSED_STAGES } },
+      },
+      orderBy: { createdAt: 'desc' },
+      include: { lead: { include: LEAD_INCLUDE } },
+    });
+    const seen = new Set<string>();
+    const tasks: WorkTask[] = [];
+    for (const e of events) {
+      // Solo cuenta lo último de cada lead.
+      if (seen.has(e.leadId)) continue;
+      seen.add(e.leadId);
+      if (e.type !== CALL_PROMISED_EVENT) continue;
+      const detail = e.detail as { para?: string; motivo?: string } | null;
+      tasks.push({
+        ...this.leadItem(e.lead, e.createdAt),
+        key: `llamada-${e.leadId}`,
+        kind: 'LLAMAR',
+        callAt: detail?.para ? new Date(detail.para) : e.createdAt,
+        message: detail?.motivo ?? null,
+      });
+    }
+    return tasks;
   }
 
   private leadItem(lead: LeadRow, since: Date): WorkItem {
@@ -304,6 +352,7 @@ export class MyWorkService {
       },
       advisor: lead.assignedUser,
       appointment: null,
+      callAt: null,
       message: null,
       chatwootUrl: null,
       process:
@@ -333,6 +382,7 @@ export class MyWorkService {
         endsAt: a.endsAt,
         assignedUserId: a.assignedUserId,
       },
+      callAt: null,
       message: null,
       chatwootUrl: null,
       process: null,

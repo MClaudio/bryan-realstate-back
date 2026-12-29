@@ -134,6 +134,10 @@ export const renderFollowup = (name: string, interest: string) =>
 export const renderFollowupText = (now: Date, name: string | null, interest: string) =>
   `${greetingForHour(now)}${name ? ` ${name}` : ''}, ¿le sigue interesando ${interest}? Si gusta, le cuento las novedades o coordinamos una visita.`;
 
+/** Seguimiento que el cliente aceptó (p. ej. tras conversar con su familia), por la línea del asesor. */
+export const renderAgreedFollowupText = (now: Date, name: string | null, interest: string | null) =>
+  `${greetingForHour(now)}${name ? ` ${name}` : ''}, le escribo como quedamos, para saber si han podido tomar alguna decisión${interest ? ` sobre ${interest}` : ''}.`;
+
 /** Primer nombre para el saludo; "cliente" si no hay (igual que en los avisos). */
 export const greetingName = (...names: (string | null | undefined)[]) =>
   names.map((n) => (n ?? '').trim().split(/\s+/)[0]).find(Boolean)?.slice(0, 60) || 'cliente';

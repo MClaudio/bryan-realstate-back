@@ -943,6 +943,10 @@ model Lead {
   /// Seguimiento de leads fríos (BRE-43): última revisión/envío y si el cliente pidió no recibir más
   followupSentAt         DateTime?       @map("followup_sent_at")
   followupsStopped       Boolean         @default(false) @map("followups_stopped")
+  /// Día en que el cliente aceptó que se le vuelva a escribir (p. ej. tras conversar con su familia).
+  agreedFollowupAt       DateTime?       @map("agreed_followup_at")
+  /// Cuándo se le escribe al asesor para que llame al cliente (5 min antes). null = nada pendiente.
+  callReminderAt         DateTime?       @map("call_reminder_at")
   createdAt              DateTime        @default(now()) @map("created_at")
   updatedAt              DateTime        @updatedAt @map("updated_at")
   identity               ContactIdentity @relation(fields: [identityId], references: [id], onDelete: Cascade)
@@ -957,6 +961,8 @@ model Lead {
   alerts                 PropertyAlert[]
 
   @@index([stage, lastMessageAt])
+  @@index([agreedFollowupAt])
+  @@index([callReminderAt])
   @@index([assignedUserId])
   @@index([identityId])
   @@index([clientId])
@@ -1025,51 +1031,51 @@ model Message {
 }
 
 model Appointment {
-  id              String            @id @default(uuid()) @db.Uuid
-  leadId          String?           @map("lead_id") @db.Uuid
-  clientId        String?           @map("client_id") @db.Uuid
-  propertyId      String?           @map("property_id") @db.Uuid
-  startsAt        DateTime          @map("starts_at")
-  endsAt          DateTime          @map("ends_at")
-  googleEventId   String?           @unique @map("google_event_id")
+  id                    String            @id @default(uuid()) @db.Uuid
+  leadId                String?           @map("lead_id") @db.Uuid
+  clientId              String?           @map("client_id") @db.Uuid
+  propertyId            String?           @map("property_id") @db.Uuid
+  startsAt              DateTime          @map("starts_at")
+  endsAt                DateTime          @map("ends_at")
+  googleEventId         String?           @unique @map("google_event_id")
   /// La cita se registró sin evento en Google Calendar (Google no respondió): la crea la sincronización programada
-  googleSyncPending Boolean         @default(false) @map("google_sync_pending")
+  googleSyncPending     Boolean           @default(false) @map("google_sync_pending")
   /// Último error al crear el evento en Google (sin tokens)
-  googleSyncError String?           @map("google_sync_error")
-  status          AppointmentStatus @default(AGENDADA)
+  googleSyncError       String?           @map("google_sync_error")
+  status                AppointmentStatus @default(AGENDADA)
   /// "Ya resuelto" (enviado u omitido por ventana/teléfono); el detalle queda en lead_events
-  reminder24hSent Boolean           @default(false) @map("reminder_24h_sent")
-  reminder2hSent  Boolean           @default(false) @map("reminder_2h_sent")
-  reminder24hAt   DateTime?         @map("reminder_24h_at")
-  reminder2hAt    DateTime?         @map("reminder_2h_at")
-  reminderError   String?           @map("reminder_error")
+  reminder24hSent       Boolean           @default(false) @map("reminder_24h_sent")
+  reminder2hSent        Boolean           @default(false) @map("reminder_2h_sent")
+  reminder24hAt         DateTime?         @map("reminder_24h_at")
+  reminder2hAt          DateTime?         @map("reminder_2h_at")
+  reminderError         String?           @map("reminder_error")
   /// El cliente tocó "Confirmo asistencia" / "Necesito reprogramar" en el recordatorio
-  confirmedAt     DateTime?         @map("confirmed_at")
-  rescheduleRequestedAt DateTime?   @map("reschedule_requested_at")
+  confirmedAt           DateTime?         @map("confirmed_at")
+  rescheduleRequestedAt DateTime?         @map("reschedule_requested_at")
   /// bot | usuario
-  createdBy       String            @default("bot") @map("created_by")
-  createdByUserId String?           @map("created_by_user_id") @db.Uuid
+  createdBy             String            @default("bot") @map("created_by")
+  createdByUserId       String?           @map("created_by_user_id") @db.Uuid
   /// Usuario (agente) que atiende la visita
-  assignedUserId  String?           @map("assigned_user_id") @db.Uuid
+  assignedUserId        String?           @map("assigned_user_id") @db.Uuid
   /// Aviso de asignación enviado al agente (WhatsApp por la línea ADMIN)
-  assignedNoticeAt DateTime?        @map("assigned_notice_at")
+  assignedNoticeAt      DateTime?         @map("assigned_notice_at")
   /// Canal por el que el cliente agendó (define la línea del recordatorio); null en citas manuales
-  channel         LeadChannel?
+  channel               LeadChannel?
   /// Recordatorio único al cliente (ya resuelto: enviado u omitido) y por qué línea salió
-  reminderSent    Boolean           @default(false) @map("reminder_sent")
-  reminderAt      DateTime?         @map("reminder_at")
-  reminderVia     WhatsappLineCode? @map("reminder_via")
+  reminderSent          Boolean           @default(false) @map("reminder_sent")
+  reminderAt            DateTime?         @map("reminder_at")
+  reminderVia           WhatsappLineCode? @map("reminder_via")
   /// Recordatorio al agente 40 min antes, ya resuelto
-  advisorReminderAt DateTime?       @map("advisor_reminder_at")
+  advisorReminderAt     DateTime?         @map("advisor_reminder_at")
   /// Último error al avisar al agente por WhatsApp (sin número, línea ADMIN caída…)
-  advisorNoticeError String?        @map("advisor_notice_error")
-  notes           String?
-  createdAt       DateTime          @default(now()) @map("created_at")
-  updatedAt       DateTime          @updatedAt @map("updated_at")
-  lead            Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  client          Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  property        Property?         @relation(fields: [propertyId], references: [id], onDelete: SetNull)
-  assignedUser    User?             @relation("AppointmentAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  advisorNoticeError    String?           @map("advisor_notice_error")
+  notes                 String?
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+  lead                  Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client                Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  property              Property?         @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  assignedUser          User?             @relation("AppointmentAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
 
   @@index([status, startsAt])
   @@index([assignedUserId, startsAt])
@@ -1173,6 +1179,24 @@ model CompanyFaq {
   @@map("company_faq")
 }
 
+/// Bancos y cooperativas con los que se gestiona un crédito. El agente IA dice solo lo que está aquí.
+model CreditInstitution {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String
+  /// Tasa de interés anual en %. null = el agente dice que es la vigente en ese momento.
+  interestRate     Decimal? @map("interest_rate") @db.Decimal(5, 2)
+  /// % máximo del avalúo que financia. null = no se menciona.
+  financingPercent Decimal? @map("financing_percent") @db.Decimal(5, 2)
+  conditions       String?  @db.Text
+  isActive         Boolean  @default(true) @map("is_active")
+  sortOrder        Int      @default(0) @map("sort_order")
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("credit_institutions")
+}
+
 /// Auditoría de cada respuesta del agente IA (fuente usada y resultado del validador).
 model AiReplyAudit {
   id             String            @id @default(uuid()) @db.Uuid
@@ -1200,64 +1224,64 @@ model AiReplyAudit {
 /// Configuración funcional de la captación (fila única, sin secretos).
 /// Horarios: { "1": [["09:00","17:00"]], ... } con 1 = lunes … 7 = domingo (hora de Ecuador).
 model LeadCaptureSettings {
-  id                  String     @id @default(uuid()) @db.Uuid
-  botEnabled          Boolean    @default(true) @map("bot_enabled")
-  aiModel             String     @default("gpt-6.1-terra") @map("ai_model")
-  companyWaNumber     String?    @map("company_wa_number")
-  adminNotifyPhone    String?    @map("admin_notify_phone")
-  visitHours          Json?      @map("visit_hours")
-  visitDurationMin    Int        @default(40) @map("visit_duration_min")
-  visitMarginMin      Int        @default(40) @map("visit_margin_min")
-  minNoticeHours      Int        @default(2) @map("min_notice_hours")
-  maxVisitsPerDay     Int?       @map("max_visits_per_day")
-  nonWorkingDays      DateTime[] @map("non_working_days") @db.Date
-  personaName         String     @default("Sofía") @map("persona_name")
-  personaStyle        String?    @map("persona_style")
-  useTuDefault        Boolean    @default(true) @map("use_tu_default")
-  maxEmojisPerMessage Int        @default(1) @map("max_emojis_per_message")
-  defaultDmTemplate   String?    @map("default_dm_template")
-  publicReplyVariants String[]   @map("public_reply_variants")
-  tiktokReplyVariants String[]   @map("tiktok_reply_variants")
+  id                        String            @id @default(uuid()) @db.Uuid
+  botEnabled                Boolean           @default(true) @map("bot_enabled")
+  aiModel                   String            @default("gpt-6.1-terra") @map("ai_model")
+  companyWaNumber           String?           @map("company_wa_number")
+  adminNotifyPhone          String?           @map("admin_notify_phone")
+  visitHours                Json?             @map("visit_hours")
+  visitDurationMin          Int               @default(40) @map("visit_duration_min")
+  visitMarginMin            Int               @default(40) @map("visit_margin_min")
+  minNoticeHours            Int               @default(2) @map("min_notice_hours")
+  maxVisitsPerDay           Int?              @map("max_visits_per_day")
+  nonWorkingDays            DateTime[]        @map("non_working_days") @db.Date
+  personaName               String            @default("Sofía") @map("persona_name")
+  personaStyle              String?           @map("persona_style")
+  useTuDefault              Boolean           @default(true) @map("use_tu_default")
+  maxEmojisPerMessage       Int               @default(1) @map("max_emojis_per_message")
+  defaultDmTemplate         String?           @map("default_dm_template")
+  publicReplyVariants       String[]          @map("public_reply_variants")
+  tiktokReplyVariants       String[]          @map("tiktok_reply_variants")
   /// Datos de la oficina que el agente puede decir (pestaña "Contacto y redes").
-  officeAddress       String?    @map("office_address")
-  officeMapsUrl       String?    @map("office_maps_url")
-  officeHours         String?    @map("office_hours")
+  officeAddress             String?           @map("office_address")
+  officeMapsUrl             String?           @map("office_maps_url")
+  officeHours               String?           @map("office_hours")
   /// { no_data }: mensaje de respaldo cuando la respuesta de la IA se bloquea o la IA no responde
-  guideMessages       Json?      @map("guide_messages")
+  guideMessages             Json?             @map("guide_messages")
   /// Mensajes reales del equipo (anonimizados) que el agente imita en tono; nunca son fuente de datos
-  styleExamples       String[]   @default([]) @map("style_examples")
-  privacyNoticeUrl    String?    @map("privacy_notice_url")
+  styleExamples             String[]          @default([]) @map("style_examples")
+  privacyNoticeUrl          String?           @map("privacy_notice_url")
   /// URL web de Chatwoot y número de cuenta (no son secretos): para los enlaces "Abrir en Chatwoot"
-  chatwootBaseUrl     String?    @map("chatwoot_base_url")
-  chatwootAccountId   Int?       @map("chatwoot_account_id")
-  commentWindowDays   Int        @default(7) @map("comment_window_days")
+  chatwootBaseUrl           String?           @map("chatwoot_base_url")
+  chatwootAccountId         Int?              @map("chatwoot_account_id")
+  commentWindowDays         Int               @default(7) @map("comment_window_days")
   /// Aviso automático de nuevas propiedades al publicar (Público ✓)
-  alertsAuto          Boolean    @default(false) @map("alerts_auto")
-  alertsMinLevel      MatchLevel @default(ALTO) @map("alerts_min_level")
-  alertsSendHours     Json?      @map("alerts_send_hours")
-  alertsTemplateName  String?    @default("nueva_propiedad_interes") @map("alerts_template_name")
+  alertsAuto                Boolean           @default(false) @map("alerts_auto")
+  alertsMinLevel            MatchLevel        @default(ALTO) @map("alerts_min_level")
+  alertsSendHours           Json?             @map("alerts_send_hours")
+  alertsTemplateName        String?           @default("nueva_propiedad_interes") @map("alerts_template_name")
   /// Recordatorios de visitas (BRE-40): plantilla de utilidad aprobada en Meta
-  remindersEnabled    Boolean    @default(false) @map("reminders_enabled")
+  remindersEnabled          Boolean           @default(false) @map("reminders_enabled")
   /// Obsoletos (1.23.0): ya no se usan; el recordatorio es uno solo (reminderMinutesBefore)
-  reminder24h         Boolean    @default(true) @map("reminder_24h")
-  reminder2h          Boolean    @default(true) @map("reminder_2h")
+  reminder24h               Boolean           @default(true) @map("reminder_24h")
+  reminder2h                Boolean           @default(true) @map("reminder_2h")
   /// Minutos antes de la visita en que se recuerda al cliente (15–1440)
-  reminderMinutesBefore Int      @default(60) @map("reminder_minutes_before")
+  reminderMinutesBefore     Int               @default(60) @map("reminder_minutes_before")
   /// Línea para citas agendadas por WhatsApp (null = la misma por la que escribió el cliente)
-  reminderWhatsappLine WhatsappLineCode? @map("reminder_whatsapp_line")
+  reminderWhatsappLine      WhatsappLineCode? @map("reminder_whatsapp_line")
   /// Línea para citas agendadas por Messenger/Instagram/web: EMPRESA o ASESOR (null = desactivado)
   reminderOtherChannelsLine WhatsappLineCode? @map("reminder_other_channels_line")
-  reminderTemplateName String?   @default("recordatorio_visita_ubicacion") @map("reminder_template_name")
+  reminderTemplateName      String?           @default("recordatorio_visita_ubicacion") @map("reminder_template_name")
   /// Seguimiento de leads fríos (BRE-43): plantilla de marketing aprobada en Meta
-  followupsEnabled    Boolean    @default(false) @map("followups_enabled")
-  followupAfterDays   Int        @default(3) @map("followup_after_days")
-  followupMax         Int        @default(2) @map("followup_max")
-  followupTemplateName String?   @default("seguimiento_interes") @map("followup_template_name")
+  followupsEnabled          Boolean           @default(false) @map("followups_enabled")
+  followupAfterDays         Int               @default(3) @map("followup_after_days")
+  followupMax               Int               @default(2) @map("followup_max")
+  followupTemplateName      String?           @default("seguimiento_interes") @map("followup_template_name")
   /// Línea del seguimiento para leads de WhatsApp (null = la misma por la que escribió) y para otros canales (null = desactivado)
-  followupWhatsappLine WhatsappLineCode? @map("followup_whatsapp_line")
+  followupWhatsappLine      WhatsappLineCode? @map("followup_whatsapp_line")
   followupOtherChannelsLine WhatsappLineCode? @map("followup_other_channels_line")
-  createdAt           DateTime   @default(now()) @map("created_at")
-  updatedAt           DateTime   @updatedAt @map("updated_at")
+  createdAt                 DateTime          @default(now()) @map("created_at")
+  updatedAt                 DateTime          @updatedAt @map("updated_at")
 
   @@map("lead_capture_settings")
 }

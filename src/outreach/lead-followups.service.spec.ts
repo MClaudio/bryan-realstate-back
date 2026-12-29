@@ -20,6 +20,9 @@ const baseLead = (over: Record<string, unknown> = {}) => ({
 const makeWorld = (
   leads: Record<string, unknown>[],
   opts: {
+    /** Seguimientos con fecha acordada con el cliente que ya vencieron. */
+    agreed?: Record<string, unknown>[];
+    lastIn?: Date;
     settings?: Record<string, unknown>;
     lastDirection?: MessageDirection | null;
     done?: number;
@@ -47,10 +50,12 @@ const makeWorld = (
     integrationStatus: {
       findMany: jest.fn(async () => (opts.quality ? [{ source: 'WHATSAPP', meta: { whatsappQuality: opts.quality } }] : [])),
     },
-    lead: { findMany: jest.fn(async () => leads), update: jest.fn(async () => ({})) },
+    lead: {
+      findMany: jest.fn(async ({ where }: { where: { agreedFollowupAt?: unknown } }) => (where.agreedFollowupAt ? opts.agreed ?? [] : leads)),
+      update: jest.fn(async () => ({})) },
     message: {
       findFirst: jest.fn(async ({ where }: { where: { direction?: MessageDirection } }) => {
-        if (where.direction === MessageDirection.IN) return { sentAt: ec('2026-11-05T10:00:00') };
+        if (where.direction === MessageDirection.IN) return { sentAt: opts.lastIn ?? ec('2026-11-05T10:00:00') };
         const d = opts.lastDirection === undefined ? MessageDirection.OUT : opts.lastDirection;
         return d ? { direction: d } : null;
       }),
@@ -200,5 +205,55 @@ describe('LeadFollowupsService (BRE-43)', () => {
     const w = makeWorld([baseLead()], { channel: LeadChannel.MESSENGER, settings: { followupOtherChannelsLine: 'EMPRESA' } });
     await expect(w.service.run(NOW)).resolves.toMatchObject({ sent: 1 });
     expect(w.n8n.call).toHaveBeenCalledTimes(1);
+  });
+
+  describe('seguimiento acordado con el cliente', () => {
+    const agreed = (over: Record<string, unknown> = {}) => baseLead({ agreedFollowupAt: ec('2026-11-10T09:00:00'), ...over });
+    const cleared = { where: { id: 'lead-1' }, data: expect.objectContaining({ agreedFollowupAt: null }) };
+
+    it('sale el día acordado aunque los seguimientos automáticos estén apagados o ya llegaran al máximo', async () => {
+      const w = makeWorld([], { agreed: [agreed()], settings: { followupsEnabled: false }, done: 9, channel: LeadChannel.WHATSAPP_ASESOR });
+      await expect(w.service.run(NOW)).resolves.toMatchObject({ sent: 1 });
+      const text = (w.evolution.sendText.mock.calls as unknown[][])[0][2] as string;
+      expect(text).toContain('como quedamos');
+      expect(text).toContain('el terreno en Paute');
+      expect(w.prisma.lead.update).toHaveBeenCalledWith(cleared);
+      expect(w.core.addEvent).toHaveBeenCalledWith('lead-1', 'seguimiento', expect.objectContaining({ acordado: true, ok: true }), 'sistema');
+    });
+
+    it('fuera del horario de envío espera', async () => {
+      const w = makeWorld([], { agreed: [agreed()] });
+      await w.service.run(ec('2026-11-10T22:00:00'));
+      expect(w.n8n.call).not.toHaveBeenCalled();
+      expect(w.prisma.lead.update).not.toHaveBeenCalled();
+    });
+
+    it('si el cliente ya volvió a escribir ese día, se omite', async () => {
+      const w = makeWorld([], { agreed: [agreed()], lastIn: ec('2026-11-10T08:30:00') });
+      await w.service.run(NOW);
+      expect(w.n8n.call).not.toHaveBeenCalled();
+      expect(w.core.notifyOwnerOrAdmins).not.toHaveBeenCalled();
+      expect(w.prisma.lead.update).toHaveBeenCalledWith(cleared);
+    });
+
+    it('si no se puede enviar (pausado, sin línea, falla), le toca al asesor', async () => {
+      for (const w of [
+        makeWorld([], { agreed: [agreed({ botPaused: true })] }),
+        makeWorld([], { agreed: [agreed()], channel: LeadChannel.MESSENGER }),
+        makeWorld([], { agreed: [agreed()], channel: LeadChannel.WHATSAPP_ASESOR, evolution: { ok: false, error: 'x' } }),
+      ]) {
+        await expect(w.service.run(NOW)).resolves.toMatchObject({ asesor: 1, sent: 0 });
+        expect(w.core.notifyOwnerOrAdmins).toHaveBeenCalledTimes(1);
+        expect(w.core.notifyOwnerOrAdmins).toHaveBeenCalledWith('user-1', 'Seguimiento acordado con un cliente', expect.stringContaining('Ana'), expect.anything(), { push: true });
+        expect(w.prisma.lead.update).toHaveBeenCalledWith(cleared);
+      }
+    });
+
+    it('el seguimiento automático espera mientras haya uno acordado', async () => {
+      const w = makeWorld([]);
+      await w.service.run(NOW);
+      const calls = w.prisma.lead.findMany.mock.calls as unknown as { where: Record<string, unknown> }[][];
+      expect(calls[1][0].where).toMatchObject({ AND: [{ OR: [{ agreedFollowupAt: null }, { agreedFollowupAt: { lte: NOW } }] }] });
+    });
   });
 });

@@ -108,6 +108,23 @@ describe('splitMessages', () => {
     expect(parts).toHaveLength(3);
     expect(parts[2]).toContain('Cuatro');
   });
+
+  it('una lista larga conserva un elemento por línea al dividirse', () => {
+    const items = Array.from(
+      { length: 8 },
+      (_, i) =>
+        `- Documento número ${i + 1}: movimientos bancarios de los últimos 6 meses del solicitante`,
+    );
+    const parts = splitMessages(
+      `Estos son los documentos:\n${items.join('\n')}`,
+    );
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.join('\n').split('\n')).toEqual([
+      'Estos son los documentos:',
+      ...items,
+    ]);
+    parts.forEach((p) => expect(p.length).toBeLessThanOrEqual(400));
+  });
 });
 
 describe('validateReply: no dar por agendada una visita que no se registró', () => {

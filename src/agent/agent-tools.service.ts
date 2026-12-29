@@ -18,9 +18,11 @@ import {
   PropertyType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { FilesService } from '../files/files.service';
 import { RecommendationsQueueService } from '../recommendations/recommendations-queue.service';
-import { CaptureCoreService } from '../lead-capture/capture-core.service';
+import {
+  CaptureCoreService,
+  type HoldReason,
+} from '../lead-capture/capture-core.service';
 import { OFFERABLE_PROPERTY } from '../lead-capture/keyword-matcher.service';
 import { normalizeText } from '../recommendations/text-utils';
 import type { ConversationClaims } from './conversation-token';
@@ -39,10 +41,15 @@ import {
 } from './client-profile';
 import { placeTokens, searchByPlace } from './place-search';
 import { TYPE_LABEL } from './property-labels';
+import { propertyVideoUrl } from './property-video';
 import { AppointmentAdvisorNoticesService } from '../outreach/appointment-advisor-notices.service';
-import { toE164 } from '../lead-capture/utils/phone';
+import { leadPhone, toE164 } from '../lead-capture/utils/phone';
+import { nextAllowedSlot } from '../property-alerts/alert-schedule';
+import { spokenDay } from './spoken-when';
 import {
   captionOf,
+  collapseBotPhotos,
+  documentsOf,
   imagesOf,
   messageTextForAgent,
 } from '../lead-capture/message-images';
@@ -116,6 +123,26 @@ const toUnavailable = (
 });
 
 const MAX_RESULTS = 5;
+/** Hasta cuántos días adelante se puede acordar un seguimiento. */
+const MAX_FOLLOWUP_DAYS = 60;
+
+/** Con coma decimal, como se escribe en Ecuador ("9,5%"). */
+const percentLabel = (value: Prisma.Decimal | number | null): string | null =>
+  value === null ? null : `${String(Number(value)).replace('.', ',')}%`;
+
+const searchOrder = (
+  orden?: 'precio',
+): Prisma.PropertyOrderByWithRelationInput[] =>
+  orden === 'precio'
+    ? [{ price: 'asc' }]
+    : [{ isFeatured: 'desc' }, { createdAt: 'desc' }];
+
+/** Qué hacer con lo encontrado: se presenta de una vez, sin preguntar antes "¿se refiere a…?". */
+const presentDirectly = (total: number): string =>
+  total === 1
+    ? 'Es la única en venta: da su información directamente, sin preguntar si se refiere a ella.'
+    : 'Hay varias en venta: da la información de todas las de "propiedades" directamente, en una línea cada una (sector, área y precio), y pregunta cuál le interesa.';
+
 /** Mensajes recientes con los que se redacta el resumen del traspaso. */
 const SUMMARY_MESSAGES = 14;
 
@@ -162,7 +189,7 @@ export interface SaveLeadDataInput {
   contactRestriction?: { text: string; preferences?: ContactPreferences };
 }
 
-import { describeWeeklyHours, DEFAULT_VISIT_HOURS, type WeeklySchedule } from '../lead-capture/utils/schedule';
+import { describeWeeklyHours, DEFAULT_VISIT_HOURS, ECUADOR_OFFSET_MINUTES, ecuadorWallClock, type WeeklySchedule } from '../lead-capture/utils/schedule';
 
 @Injectable()
 export class AgentToolsService {
@@ -170,7 +197,6 @@ export class AgentToolsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly files: FilesService,
     private readonly recommendations: RecommendationsQueueService,
     private readonly core: CaptureCoreService,
     /** Opcional: en pruebas unitarias no se inyecta. */
@@ -218,6 +244,8 @@ export class AgentToolsService {
       sector?: string;
       precioMax?: number;
       precioMin?: number;
+      /** "precio": de la más económica a la más cara. */
+      orden?: 'precio';
     },
     claims?: ConversationClaims,
   ): Promise<PropertySearchResult> {
@@ -253,7 +281,7 @@ export class AgentToolsService {
       this.prisma.property.findMany({
         where,
         select: PUBLIC_PROPERTY_SELECT,
-        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+        orderBy: searchOrder(input.orden),
         take: MAX_RESULTS,
       }),
       this.prisma.property.count({ where }),
@@ -273,9 +301,10 @@ export class AgentToolsService {
       propiedades: rows.map(toPublic),
       nota: !total
         ? 'No hay propiedades disponibles con esos filtros. No inventes alternativas.'
-        : total > rows.length
+        : `${presentDirectly(total)} ` +
+          (total > rows.length
           ? 'Usa solo estos datos. Hay más propiedades que no se muestran: si el cliente nombró un sector o una referencia, vuelve a buscar con "sector" antes de responder; que no esté en esta lista no significa que no exista.'
-          : 'Usa solo estos datos. Si el cliente nombró un sector o una referencia que no está aquí, vuelve a buscar con "sector" antes de responder.',
+          : 'Usa solo estos datos. Si el cliente nombró un sector o una referencia que no está aquí, vuelve a buscar con "sector" antes de responder.'),
     };
   }
 
@@ -295,13 +324,14 @@ export class AgentToolsService {
       canton?: string;
       precioMax?: number;
       precioMin?: number;
+      orden?: 'precio';
     },
     claims?: ConversationClaims,
   ): Promise<PropertySearchResult> {
     const rows = await this.prisma.property.findMany({
       where: { OR: [OFFERABLE_PROPERTY, UNAVAILABLE_PROPERTY] },
       select: { ...PUBLIC_PROPERTY_SELECT, status: true },
-      orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+      orderBy: searchOrder(input.orden),
     });
     let hits = searchByPlace(tokens, rows, (p) => ({
       sector: p.referenceSector,
@@ -346,11 +376,16 @@ export class AgentToolsService {
           (!precioMin || Number(p.price) >= precioMin),
       );
 
-    // Solo si no hay duda de cuál es. Una que ya no está a la venta nunca queda como interés.
+    // La búsqueda por lugar pone primero las del sector: se vuelve a ordenar.
+    if (input.orden === 'precio')
+      available = [...available].sort(
+        (a, b) => Number(a.row.price) - Number(b.row.price),
+      );
+
+    // Es la única que el asistente va a presentar. Una que ya no está a la venta nunca queda como interés.
     if (
       claims &&
       available.length === 1 &&
-      !unavailable.length &&
       !partial &&
       !relaxed.length
     )
@@ -361,13 +396,17 @@ export class AgentToolsService {
           'Usa solo estos datos.',
           partial
             ? 'El lugar coincide solo en parte: confírmalo con el cliente ("¿Sería la propiedad en [sector]?") antes de dar datos.'
-            : null,
+            : available.length
+              ? presentDirectly(available.length)
+              : null,
           relaxed.length
             ? `Ninguna de ese lugar cumple lo que pidió en: ${relaxed.join(', ')}. No digas que lo cumple.`
             : null,
-          unavailable.length
-            ? 'Las de "no_disponibles" ya no están a la venta: si pregunta por una de ellas, díselo según su estado (vendida o en_negociacion), sin precio, y ofrécele buscar otra parecida. No agendes visitas a esas.'
-            : null,
+          !unavailable.length
+            ? null
+            : available.length
+              ? 'Habla solo de las que están en venta. Las de "no_disponibles" ya no lo están: menciónalas únicamente si pregunta por una de ellas en concreto (según su estado: vendida o en_negociacion), sin precio. No agendes visitas a esas.'
+              : `Ninguna de ese lugar está en venta: ${partial ? '' : 'dilo directamente, sin preguntar si se refiere a ella, '}según su estado (vendida o en_negociacion), sin precio, y ofrécele buscar otra parecida. No agendes visitas a esas.`,
           available.length > MAX_RESULTS || unavailable.length > MAX_RESULTS
             ? 'Hay más en ese lugar que no se muestran: pregunta un detalle para ubicarla.'
             : null,
@@ -394,12 +433,9 @@ export class AgentToolsService {
       },
       select: {
         ...PUBLIC_PROPERTY_SELECT,
-        files: {
-          where: { fileType: 'image' },
-          orderBy: { sortOrder: 'asc' },
-          take: 6,
-          select: { file: { select: { id: true, path: true } } },
-        },
+        facebookUrl: true,
+        tiktokUrl: true,
+        _count: { select: { files: { where: { fileType: 'image' } } } },
       },
     });
     if (!property) {
@@ -411,22 +447,15 @@ export class AgentToolsService {
       };
     }
     if (claims) await this.rememberInterest(claims, property, 'detalle');
-    const fotos: string[] = [];
-    for (const pf of property.files) {
-      try {
-        const { url } = await this.files.getPublicUrl(pf.file);
-        if (url && /^https?:\/\//.test(url)) fotos.push(url);
-      } catch {
-        /* una foto que falla no bloquea la ficha */
-      }
-    }
     return {
       encontrada: true,
       estado: 'disponible',
       ...toPublic(property),
       descripcion_larga: property.publicLongDescription ?? null,
       ubicacion_maps: property.locationUrl || null,
-      fotos,
+      // El material lo envía enviar_multimedia (AgentMediaService): aquí solo se dice si hay.
+      cantidad_fotos: property._count.files,
+      tiene_video: !!propertyVideoUrl(property),
     };
   }
 
@@ -456,14 +485,14 @@ export class AgentToolsService {
     };
   }
 
-  // ── Empresa (Configuration + company_faq; nada más) ─────────────────────────────────────
+  // ── Empresa (Configuration + company_faq + credit_institutions; nada más) ─────────────────────────────────────
 
   /**
    * Siempre devuelve TODA la información activa, sin filtrar por tema: el agente no sabe en qué tema se guardó cada
    * respuesta (pedía "comisión" y recibía una lista vacía, así que decía que lo confirmaba un asesor).
    */
   async companyInfo() {
-    const [config, faq, settings] = await Promise.all([
+    const [config, faq, institutions, settings] = await Promise.all([
       this.prisma.configuration.findFirst({
         select: {
           companyName: true,
@@ -478,6 +507,16 @@ export class AgentToolsService {
         where: { isActive: true },
         orderBy: [{ topic: 'asc' }, { sortOrder: 'asc' }],
         select: { topic: true, question: true, answer: true },
+      }),
+      this.prisma.creditInstitution.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        select: {
+          name: true,
+          interestRate: true,
+          financingPercent: true,
+          conditions: true,
+        },
       }),
       this.prisma.leadCaptureSettings.findFirst({
         select: {
@@ -506,6 +545,18 @@ export class AgentToolsService {
         .filter((d) => d >= today)
         .sort(),
       preguntas_frecuentes: faq,
+      instituciones_credito: institutions.map((i) => ({
+        nombre: i.name,
+        tasa_interes_anual: percentLabel(i.interestRate),
+        // El capital propio lo calcula el sistema: el modelo no hace cuentas.
+        financia_hasta: i.financingPercent
+          ? `${percentLabel(i.financingPercent)} del valor que determine el perito en el avalúo`
+          : null,
+        capital_propio_desde: i.financingPercent
+          ? percentLabel(100 - Number(i.financingPercent))
+          : null,
+        condiciones: i.conditions,
+      })),
       nota: 'Solo puedes decir lo que aparece aquí sobre la empresa. Si no está, dilo y ofrece un asesor.',
     };
   }
@@ -551,20 +602,6 @@ export class AgentToolsService {
     });
     if (!lead) throw new NotFoundException('Lead no encontrado');
     return lead;
-  }
-
-  /**
-   * Teléfono de WhatsApp del lead: el del chat si escribe por WhatsApp; si escribe por Messenger/Instagram,
-   * el que dio y quedó en su cliente (guardar_datos_cliente → phone).
-   */
-  private leadPhone(lead: {
-    identity: { kind: IdentityKind; externalId: string };
-    client: { phone: string } | null;
-    phone?: string | null;
-  }) {
-    return lead.identity.kind === IdentityKind.PHONE
-      ? lead.identity.externalId
-      : lead.client?.phone || lead.phone || null;
   }
 
   async saveLeadData(claims: ConversationClaims, input: SaveLeadDataInput) {
@@ -627,7 +664,7 @@ export class AgentToolsService {
     };
 
     // Client: se crea al tener nombre + teléfono; si ya existe, se actualiza.
-    const knownPhone = this.leadPhone(lead);
+    const knownPhone = leadPhone(lead);
     const phone = knownPhone ?? givenPhone;
     const newPhone = !knownPhone && !!givenPhone;
     let clientId = lead.clientId;
@@ -775,7 +812,7 @@ export class AgentToolsService {
   async bookingCheck(claims: ConversationClaims) {
     const lead = await this.loadLead(claims);
     const settings = await this.prisma.leadCaptureSettings.findFirst();
-    const phone = this.leadPhone(lead);
+    const phone = leadPhone(lead);
     const firstName = lead.firstName ?? lead.client?.firstName ?? null;
     return {
       listo: !!firstName && !!phone,
@@ -947,8 +984,8 @@ export class AgentToolsService {
     blocked?: { reason?: string | null; reply?: string | null },
     /** Sin respuesta al cliente: el asesor recibe la pregunta exacta como pendiente. */
     silent = false,
-    /** Quiere vender su propiedad: lo atiende una persona y el asistente queda en espera. */
-    seller = false,
+    /** Quiere vender su propiedad o hizo una oferta: sigue una persona y el asistente queda en espera. */
+    hold: HoldReason | null = null,
     summary?: string | null,
   ) {
     const lead = await this.loadLead(claims);
@@ -956,9 +993,14 @@ export class AgentToolsService {
       this.lastClientMessage(claims),
       this.turnMessages(claims),
     ]);
+    const seller = hold === 'quiere_vender';
+    const offer = hold === 'oferta_concreta';
     const images = turn.flatMap((m) => imagesOf(m.attachments));
-    // Quien envía una imagen siempre recibe un mensaje breve; quien quiere vender espera a la persona.
-    if (images.length && !seller) silent = false;
+    const documents = turn.flatMap((m) => documentsOf(m.attachments));
+    // La oferta la contesta solo una persona. Quien envía una imagen o un archivo siempre recibe un mensaje breve,
+    // salvo que quede en espera.
+    if (offer) silent = true;
+    else if ((images.length || documents.length) && !seller) silent = false;
     const said = turn.length
       ? turn.map((m) => captionOf(m.content)).filter(Boolean)
       : [last.text].filter(Boolean);
@@ -976,6 +1018,7 @@ export class AgentToolsService {
         motivo: reason,
         ...(resumen ? { resumen } : {}),
         ...(images.length ? { imagen: true } : {}),
+        ...(offer ? { oferta: true, propiedad: lead.property?.code ?? null } : {}),
         ...(silent
           ? {
               sinRespuesta: true,
@@ -988,7 +1031,7 @@ export class AgentToolsService {
       },
       'bot',
     );
-    if (seller) await this.core.pauseLead(lead.id, 'quiere_vender');
+    if (hold) await this.core.pauseLead(lead.id, hold);
 
     const prefs = (lead.client?.contactPreferences ??
       lead.contactPreferences) as ContactPreferences | null;
@@ -1000,22 +1043,26 @@ export class AgentToolsService {
       ]
         .filter(Boolean)
         .join(' ') || 'Sin nombre';
-    const phone = this.leadPhone(lead) ?? '—';
+    const phone = leadPhone(lead) ?? '—';
     const profile = lead.profile
       ? renderProfile(lead.profile as ClientProfile)
       : 'Sin intereses captados.';
     const note = [
       seller ? '🏷️ QUIERE VENDER SU PROPIEDAD' : null,
-      seller ? `Detalle: ${reason}` : null,
+      offer ? '💰 OFERTA CONCRETA: negocia solo un asesor' : null,
+      hold ? `Detalle: ${reason}` : null,
       warning,
       silent ? '⏳ PENDIENTE DE RESPONDER: el asistente no contestó al cliente.' : null,
-      seller ? null : `🤝 Traspaso del asistente — motivo: ${reason}`,
+      hold ? null : `🤝 Traspaso del asistente — motivo: ${reason}`,
       resumen ? `Resumen: ${resumen}` : null,
       ...images.map(
         (a) =>
           `🖼️ Imagen: ${a.description || 'el cliente envió una imagen (no se pudo describir)'}`,
       ),
-      images.length ? this.whereToSeeImage(context.channel) : null,
+      ...documents.map(() => '📎 Archivo: el cliente envió un documento.'),
+      images.length || documents.length
+        ? this.whereToSeeImage(context.channel)
+        : null,
       said.length
         ? `${said.length > 1 ? 'Mensajes' : 'Mensaje'} del cliente: ${said.map((t) => `«${t.slice(0, 500)}»`).join(' · ')}`
         : null,
@@ -1029,7 +1076,7 @@ export class AgentToolsService {
       lead.property
         ? `Propiedad: ${lead.property.code} (${TYPE_LABEL[lead.property.propertyType]}${lead.property.city ? `, ${lead.property.city.name}` : ''})`
         : null,
-      seller
+      hold
         ? 'El asistente quedó en espera: no responderá hasta que lo reactives en el lead (Asistente pausado).'
         : 'El asistente sigue activo. Si respondes en este chat, se pausa.',
     ]
@@ -1041,6 +1088,8 @@ export class AgentToolsService {
       lead.assignedUserId,
       seller
         ? 'Cliente quiere vender su propiedad'
+        : offer
+          ? 'Cliente hizo una oferta'
         : silent
           ? 'Cliente pendiente de responder'
           : blocked?.reason
@@ -1053,10 +1102,14 @@ export class AgentToolsService {
     return { ok: true, nota_interna: note, sinRespuesta: silent };
   }
 
-  /** El cliente envió una imagen en este turno (sin contar stickers ni publicaciones ya identificadas). */
+  /** El cliente envió una imagen o un archivo en este turno (sin contar stickers ni publicaciones ya identificadas). */
   async turnHasImages(claims: ConversationClaims): Promise<boolean> {
     const turn = await this.turnMessages(claims);
-    return turn.some((m) => imagesOf(m.attachments).length > 0);
+    return turn.some(
+      (m) =>
+        imagesOf(m.attachments).length > 0 ||
+        documentsOf(m.attachments).length > 0,
+    );
   }
 
   /** Mensajes del cliente que se atienden en este turno, del más antiguo al más reciente. */
@@ -1069,7 +1122,7 @@ export class AgentToolsService {
     });
   }
 
-  /** En la línea del asesor (Evolution) Chatwoot es solo un espejo de texto: la imagen está en su celular. */
+  /** En la línea del asesor (Evolution) Chatwoot es solo un espejo de texto: la imagen o el archivo están en su celular. */
   private whereToSeeImage(channel: LeadChannel | null): string {
     return channel === LeadChannel.WHATSAPP_ASESOR ||
       channel === LeadChannel.WHATSAPP_ADMIN
@@ -1088,8 +1141,7 @@ export class AgentToolsService {
       take: SUMMARY_MESSAGES,
       select: { senderType: true, content: true, attachments: true },
     });
-    const transcript = messages
-      .reverse()
+    const transcript = collapseBotPhotos(messages.reverse())
       .map(
         (m): TranscriptLine => ({
           de:
@@ -1117,7 +1169,7 @@ export class AgentToolsService {
     const delivered = await this.core.notifyOwnerOrAdmins(
       lead.assignedUserId,
       'El cliente pidió un número para llamar',
-      `${who} (${this.leadPhone(lead) ?? '—'}): ${reason}${context.text ? ` · «${context.text.slice(0, 160)}»` : ''}`,
+      `${who} (${leadPhone(lead) ?? '—'}): ${reason}${context.text ? ` · «${context.text.slice(0, 160)}»` : ''}`,
       lead,
       { push: true },
     );
@@ -1140,6 +1192,57 @@ export class AgentToolsService {
     };
   }
 
+  /** El cliente aceptó que se le escriba otro día ("mañana le aviso"). Lo envía LeadFollowupsService. */
+  async scheduleFollowup(
+    claims: ConversationClaims,
+    input: { fecha: string; evidenceMessageId: string },
+    now = new Date(),
+  ) {
+    await this.evidence(claims, input.evidenceMessageId);
+    const day = new Date(
+      Date.parse(`${input.fecha}T00:00:00Z`) - ECUADOR_OFFSET_MINUTES * 60_000,
+    );
+    const valid =
+      !Number.isNaN(day.getTime()) &&
+      ecuadorWallClock(day).ymd === input.fecha &&
+      input.fecha > ecuadorWallClock(now).ymd &&
+      day.getTime() - now.getTime() <= MAX_FOLLOWUP_DAYS * 86_400_000;
+    if (!valid)
+      return {
+        ok: false,
+        nota: `Ese día no sirve: debe ser desde mañana y dentro de ${MAX_FOLLOWUP_DAYS} días. Pregúntale qué día prefiere.`,
+      };
+    const [lead, settings] = await Promise.all([
+      this.loadLead(claims),
+      this.prisma.leadCaptureSettings.findFirst({
+        select: { alertsSendHours: true, nonWorkingDays: true },
+      }),
+    ]);
+    const at = nextAllowedSlot(day, {
+      sendHours: settings?.alertsSendHours as WeeklySchedule | null,
+      nonWorkingDays: (settings?.nonWorkingDays ?? []).map((d) =>
+        d.toISOString().slice(0, 10),
+      ),
+      prefs: (lead.client?.contactPreferences ??
+        lead.contactPreferences) as ContactPreferences | null,
+    });
+    await this.prisma.lead.update({
+      where: { id: lead.id },
+      data: { agreedFollowupAt: at },
+    });
+    await this.core.addEvent(
+      lead.id,
+      'seguimiento_acordado',
+      { para: at.toISOString(), evidencia: input.evidenceMessageId },
+      'bot',
+    );
+    return {
+      ok: true,
+      dia: spokenDay(at, now),
+      nota: 'Confírmale que le escribes ese día para saber si tomaron una decisión.',
+    };
+  }
+
   // ── Avisos de nuevas propiedades (preferencia del cliente) ──────────────────────────────
 
   async setAlertsPreference(
@@ -1157,7 +1260,7 @@ export class AgentToolsService {
         ok: false,
         faltan: [
           !lead.firstName ? 'nombre' : null,
-          !this.leadPhone(lead) ? 'telefono_whatsapp' : null,
+          !leadPhone(lead) ? 'telefono_whatsapp' : null,
         ].filter(Boolean),
         nota: 'Primero guarda el nombre (y el WhatsApp, en el campo phone, si escribe por Messenger/Instagram) con guardar_datos_cliente.',
       };

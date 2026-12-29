@@ -8,7 +8,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   AppointmentStatus,
-  IdentityKind,
   LeadChannel,
   MessageSender,
   WhatsappLineCode,
@@ -24,7 +23,9 @@ import {
   ClientFlowService,
 } from '../lead-capture/client-flow.service';
 import { CLOSED_STAGES } from '../lead-capture/capture-core.service';
+import { countryFromPhone, leadPhone } from '../lead-capture/utils/phone';
 import { WhatsappLinesService } from '../lead-capture/whatsapp-lines.service';
+import { MAX_PHOTOS } from './agent-media.service';
 import { AgentToolsService } from './agent-tools.service';
 import { IncomingImagesService } from './incoming-images.service';
 import { signConversationToken } from './conversation-token';
@@ -43,7 +44,13 @@ import {
 } from './pending-messages';
 import { spokenWhen } from './spoken-when';
 import { sharedPostNote } from '../lead-capture/shared-post.service';
-import { imagesOf, messageTextForAgent } from '../lead-capture/message-images';
+import {
+  collapseBotPhotos,
+  documentsOf,
+  imagesOf,
+  isBotPhoto,
+  messageTextForAgent,
+} from '../lead-capture/message-images';
 import { continueOnWhatsappLink } from '../lead-capture/comment-dm';
 
 const QUEUE = 'agent-dispatch';
@@ -56,9 +63,13 @@ export const DEBOUNCE_MS = (() => {
   const v = Number(process.env.AGENT_DEBOUNCE_MS);
   return Number.isFinite(v) && v >= 3000 && v <= 60000 ? v : 15000;
 })();
-/** Cubre la espera a n8n (120 s) y, antes, la descarga y descripción de las imágenes. */
-const LOCK_TTL_SECONDS = 180;
+/** Lo que se espera a n8n: pensar la respuesta y enviar hasta 10 fotos, una por una. */
+const REPLY_TIMEOUT_MS = 240_000;
+/** Cubre la espera a n8n y, antes, la descarga y descripción de las imágenes. */
+const LOCK_TTL_SECONDS = 300;
 const HISTORY_SIZE = 20;
+/** Se leen de más: las fotos de un envío se agrupan en una sola línea. */
+const HISTORY_FETCH = HISTORY_SIZE + 2 * MAX_PHOTOS;
 
 /**
  * Despacha conversaciones al agente de ventas (n8n BRE-31):
@@ -167,7 +178,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       const result = await this.n8n.call(
         'bre-31-agente-clientes',
         payload,
-        120_000,
+        REPLY_TIMEOUT_MS,
       );
       if (!result.ok)
         throw new Error(`BRE-31: ${result.error ?? result.status}`);
@@ -190,7 +201,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
             property: { select: { code: true } },
           },
         },
-        messages: { orderBy: { sentAt: 'desc' }, take: HISTORY_SIZE },
+        messages: { orderBy: { sentAt: 'desc' }, take: HISTORY_FETCH },
       },
     });
     if (!conversation?.lead) return null;
@@ -232,6 +243,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       silencedMessageIds(handoffs),
       previousClosing?.createdAt,
     );
+    const shown = collapseBotPhotos(history).slice(-HISTORY_SIZE);
     if (!pending.length) return null; // ya se respondió todo, o lo que queda le toca a un asesor
     // Después de saber que toca responder: si el asistente está pausado no se gasta IA en describirlas.
     await this.images.describe(pending);
@@ -291,10 +303,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
           ? (line?.evolutionInstance ?? null)
           : null,
         // Por Messenger/Instagram: el WhatsApp que dio el cliente (guardar_datos_cliente → phone).
-        phone:
-          lead.identity.kind === IdentityKind.PHONE
-            ? lead.identity.externalId
-            : lead.client?.phone || lead.phone || null,
+        phone: leadPhone(lead),
         // Canales sin teléfono verificado (Messenger, Instagram, chat de la web): el agente pide el WhatsApp
         // para agendar o enviar avisos. BRE-31 toma el nombre del canal de "channel".
         isMessengerOrInstagram:
@@ -315,6 +324,8 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         firstName: lead.firstName ?? lead.client?.firstName ?? null,
         lastName: lead.lastName ?? lead.client?.lastName ?? null,
         email: lead.email ?? lead.client?.email ?? null,
+        /** País de su número: con él se eligen los requisitos del crédito sin preguntarle dónde vive. */
+        phoneCountry: countryFromPhone(leadPhone(lead)),
         known: lead.profile
           ? renderProfile(lead.profile as ClientProfile)
           : null,
@@ -352,8 +363,12 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         sentAt: m.sentAt,
       })),
       /** BRE-31 pasa siempre la conversación a una persona, aunque el agente no llame a la herramienta. */
-      hasImages: pending.some((m) => imagesOf(m.attachments).length > 0),
-      history: history.map((m) => ({
+      hasImages: pending.some(
+        (m) =>
+          imagesOf(m.attachments).length > 0 ||
+          documentsOf(m.attachments).length > 0,
+      ),
+      history: shown.map((m) => ({
         id: m.id,
         role:
           m.senderType === MessageSender.CONTACT
@@ -373,7 +388,9 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         sentAt: m.sentAt,
       })),
       lastBotMessage:
-        [...history].reverse().find((m) => m.senderType === MessageSender.BOT)
+        [...history]
+          .reverse()
+          .find((m) => m.senderType === MessageSender.BOT && !isBotPhoto(m))
           ?.content ?? null,
       settings: {
         model: settings?.aiModel ?? DEFAULT_AGENT_MODEL,

@@ -6,6 +6,8 @@ import { RecommendationsModule } from '../recommendations/recommendations.module
 import { AgentDispatchService } from './agent-dispatch.service';
 import { AgentToolsController } from './agent-tools.controller';
 import { AgentToolsService } from './agent-tools.service';
+import { AgentCallbackService } from './agent-callback.service';
+import { AgentMediaService } from './agent-media.service';
 import { AgentCalendarService } from './agent-calendar.service';
 import { GoogleCalendarModule } from '../google-calendar/google-calendar.module';
 import { OutreachModule } from '../outreach/outreach.module';
@@ -29,6 +31,8 @@ import { ReplyAuditService } from './reply-audit.service';
   controllers: [AgentToolsController, AgentSettingsController],
   providers: [
     AgentToolsService,
+    AgentMediaService,
+    AgentCallbackService,
     AgentCalendarService,
     AgentDispatchService,
     ConversationTokenGuard,
