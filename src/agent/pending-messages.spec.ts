@@ -89,3 +89,72 @@ describe('mensajes por responder cuando el asistente dejó una pregunta a un ase
     ).toBeUndefined();
   });
 });
+
+describe('mensajes que llegan mientras el asistente redacta', () => {
+  const at = (s: number) => new Date(1_700_000_000_000 + s * 1000);
+  const msg = (
+    id: string,
+    senderType: 'CONTACT' | 'BOT' | 'AGENT',
+    sent: number,
+    created = sent,
+  ) => ({
+    id,
+    senderType,
+    direction: senderType === 'CONTACT' ? ('IN' as const) : ('OUT' as const),
+    sentAt: at(sent),
+    createdAt: at(created),
+  });
+  // Leyó "Gracias", y la consulta entró antes de que saliera la despedida.
+  const history = [
+    msg('gracias', 'CONTACT', 0, 1),
+    msg('consulta', 'CONTACT', 22, 23),
+    msg('despedida', 'BOT', 27),
+  ];
+  const turn = { readUpTo: at(1), endedAt: at(28) };
+
+  it('siguen por responder aunque la respuesta al anterior haya salido después', () => {
+    const r = splitPending(history, new Set(), null, turn);
+    expect(ids(r.pending)).toEqual(['consulta']);
+  });
+
+  it('una vez leídos y respondidos no se repiten', () => {
+    const next = { readUpTo: at(27), endedAt: at(60) };
+    const r = splitPending(
+      [...history, msg('respuesta', 'BOT', 55)],
+      new Set(),
+      null,
+      next,
+    );
+    expect(r.pending).toEqual([]);
+  });
+
+  it('si después escribió un asesor, ya no le toca al asistente', () => {
+    const r = splitPending(
+      [...history, msg('asesor', 'AGENT', 40)],
+      new Set(),
+      null,
+      turn,
+    );
+    expect(r.pending).toEqual([]);
+  });
+
+  it('lo que respondió otro servicio después del turno no se retoma', () => {
+    // Un botón de un aviso lo contesta el sistema, sin pasar por el asistente.
+    const r = splitPending(
+      [
+        ...history.filter((m) => m.id !== 'consulta'),
+        msg('boton', 'CONTACT', 100),
+        msg('acuse', 'BOT', 101),
+      ],
+      new Set(),
+      null,
+      turn,
+    );
+    expect(r.pending).toEqual([]);
+  });
+
+  it('los que quedaron a cargo de un asesor siguen fuera', () => {
+    const r = splitPending(history, new Set(['consulta']), null, turn);
+    expect(r.pending).toEqual([]);
+  });
+});

@@ -35,6 +35,12 @@ export const FORBIDDEN_PHRASES = [
   'probablemente',
 ];
 
+/**
+ * El código de una propiedad se arma con el sector completo ("Gual-Sector…,Comunidad…-77"), así que puede ser
+ * largo. Es solo un tope contra textos desmedidos.
+ */
+export const PROPERTY_CODE_MAX = 300;
+
 /** Números "pequeños" de uso conversacional (una visita, 2 opciones…) que no requieren fuente. */
 const FREE_NUMBER_MAX = 10;
 const MAX_MESSAGE_CHARS = 400;
@@ -141,8 +147,11 @@ export const flattenFacts = (facts: unknown[]): string => {
 // "referencia" queda fuera a propósito: el agente la usa en frases normales ("como referencia, 2 locales").
 const CODE_WORD = String.raw`(?:c[oó]digo|cod|ref)`;
 const CODE_TOKEN = String.raw`[A-Za-z0-9][A-Za-z0-9-]*\d[A-Za-z0-9-]*|\d[A-Za-z0-9-]*`;
+const CODE_IN_PARENS = new RegExp(
+  String.raw`\s*\([^()]*\b${CODE_WORD}\b[^()]*\)`,
+  'gi',
+);
 const CODE_PATTERNS = [
-  new RegExp(String.raw`\s*\([^()]*\b${CODE_WORD}\b[^()]*\)`, 'gi'),
   new RegExp(
     String.raw`,?\s*\b(?:con\s+)?(?:el\s+)?${CODE_WORD}(?:\s+de\s+(?:la\s+)?propiedad)?\.?\s*(?:es\s+)?[:#]?\s*(?:${CODE_TOKEN})\b`,
     'gi',
@@ -152,11 +161,14 @@ const CODE_PATTERNS = [
 ];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const CODE_FACT = new RegExp(
+  String.raw`\\?"(?:codigo|code|refCode)\\?"\s*:\s*\\?"([^"\\]{2,${PROPERTY_CODE_MAX}})`,
+  'g',
+);
+
 const factCodes = (factsText: string): string[] => {
   const out = new Set<string>();
-  for (const m of factsText.matchAll(
-    /\\?"(?:codigo|code|refCode)\\?"\s*:\s*\\?"([^"\\]{2,40})/g,
-  )) {
+  for (const m of factsText.matchAll(CODE_FACT)) {
     const code = m[1].trim();
     if (/[A-Za-z]/.test(code) && /\d/.test(code) && code.length >= 3)
       out.add(code);
@@ -168,14 +180,18 @@ export const stripInternalCodes = (
   text: string,
   factsText = '',
 ): { text: string; removed: boolean } => {
-  let out = text;
-  for (const re of CODE_PATTERNS) out = out.replace(re, '');
+  let out = text.replace(CODE_IN_PARENS, '');
+  // Antes que los patrones generales, los exactos, con su rótulo: aquellos no reconocen uno con comas ("código Gual-Sector…,…-77").
   for (const code of factCodes(factsText)) {
     out = out.replace(
-      new RegExp(String.raw`(?<![\w-])${escapeRe(code)}(?![\w-])`, 'gi'),
+      new RegExp(
+        String.raw`(?:,?\s*\b(?:con\s+)?(?:el\s+)?${CODE_WORD}\.?\s*(?:es\s+)?[:#]?\s*)?(?<![\w-])${escapeRe(code)}(?![\w-])`,
+        'gi',
+      ),
       '',
     );
   }
+  for (const re of CODE_PATTERNS) out = out.replace(re, '');
   if (out === text) return { text, removed: false };
   const tidy = out
     .replace(/\(\s*\)/g, '')

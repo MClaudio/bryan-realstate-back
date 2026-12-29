@@ -285,6 +285,22 @@ describe('validateReply: los códigos son internos y nunca llegan al cliente', (
     expect(r.status).toBe('CORRECTED');
   });
 
+  it('quita también un código largo, armado con el sector completo', () => {
+    const codigo =
+      'Gual-SectorElMirador,ComunidaddeLasFlores,ParroquiaSantaMarianita-77';
+    for (const [reply, clean] of [
+      [`El terreno ${codigo} está en Gualaceo.`, 'El terreno está en Gualaceo.'],
+      [
+        `El terreno con el código ${codigo} está en Gualaceo.`,
+        'El terreno está en Gualaceo.',
+      ],
+    ]) {
+      const r = run(reply, [{ codigo }]);
+      expect(r.messages).toEqual([clean]);
+      expect(r.violations).toContain('codigo_interno_quitado');
+    }
+  });
+
   it('quita un código con letras que vino de las herramientas aunque no vaya rotulado', () => {
     const r = run('Te encantará GUA-12 en Gualaceo.', [{ codigo: 'GUA-12' }]);
     expect(r.messages).toEqual(['Te encantará en Gualaceo.']);

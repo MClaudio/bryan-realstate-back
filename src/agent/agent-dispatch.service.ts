@@ -12,7 +12,7 @@ import {
   MessageSender,
   WhatsappLineCode,
 } from '@prisma/client';
-import { Job, Queue, Worker } from 'bullmq';
+import { DelayedError, Job, Queue, Worker } from 'bullmq';
 import type Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_AGENT_MODEL } from '../ai/ai.config';
@@ -38,6 +38,7 @@ import {
 import { allowedHosts } from './allowed-hosts';
 import { FALLBACK_HISTORY_NOTE, isFallbackMessage } from './fallback-message';
 import {
+  type AgentTurn,
   PENDING_ADVISOR_NOTE,
   silencedMessageIds,
   splitPending,
@@ -57,19 +58,32 @@ const QUEUE = 'agent-dispatch';
 /**
  * Espera para agrupar ráfagas ("hola" / "info" / "del terreno" → una sola respuesta). Se reinicia con cada
  * mensaje del cliente: responde cuando pasan estos milisegundos sin que escriba. AGENT_DEBOUNCE_MS lo ajusta
- * (entre 3 y 60 s); por defecto 15 s, para quien escribe el nombre y el número en dos mensajes.
+ * (entre 3 y 60 s); por defecto 4 s. Lo que llegue después no se pierde: ver AgentTurn y la respuesta descartada
+ * en reply/validate.
  */
 export const DEBOUNCE_MS = (() => {
   const v = Number(process.env.AGENT_DEBOUNCE_MS);
-  return Number.isFinite(v) && v >= 3000 && v <= 60000 ? v : 15000;
+  return Number.isFinite(v) && v >= 3000 && v <= 60000 ? v : 4000;
 })();
+/** Si el asistente todavía está respondiendo, cada cuánto se vuelve a mirar si ya terminó. */
+const BUSY_RETRY_MS = 1000;
 /** Lo que se espera a n8n: pensar la respuesta y enviar hasta 10 fotos, una por una. */
 const REPLY_TIMEOUT_MS = 240_000;
 /** Cubre la espera a n8n y, antes, la descarga y descripción de las imágenes. */
 const LOCK_TTL_SECONDS = 300;
 const HISTORY_SIZE = 20;
+/** Lo que el asistente alcanzó a leer en su último turno (ver splitPending). */
+const turnKey = (conversationId: string) => `bre:agent-turn:${conversationId}`;
+const TURN_TTL_SECONDS = 3600;
 /** Se leen de más: las fotos de un envío se agrupan en una sola línea. */
 const HISTORY_FETCH = HISTORY_SIZE + 2 * MAX_PHOTOS;
+
+const newestCreatedAt = (messages: { createdAt: Date }[]): string | null => {
+  const times = messages
+    .map((m) => m.createdAt?.getTime())
+    .filter((t) => Number.isFinite(t));
+  return times.length ? new Date(Math.max(...times)).toISOString() : null;
+};
 
 /**
  * Despacha conversaciones al agente de ventas (n8n BRE-31):
@@ -107,7 +121,7 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         removeOnFail: 200,
       },
     });
-    this.worker = new Worker(QUEUE, (job) => this.process(job), {
+    this.worker = new Worker(QUEUE, (job, token) => this.process(job, token), {
       connection,
       concurrency: 3,
     });
@@ -123,29 +137,32 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
     await this.queue?.close();
   }
 
-  /** Reinicia la espera de 8 s de la conversación con cada mensaje nuevo. */
+  /**
+   * Reinicia la espera (DEBOUNCE_MS) de la conversación con cada mensaje nuevo. Queda siempre una sola pasada
+   * pendiente: la principal o, si el asistente ya está respondiendo, otra para lo que llegue mientras tanto.
+   */
   async schedule(conversationId: string): Promise<void> {
     if (!this.queue) return;
-    const jobId = `conv-${conversationId}`;
+    const main = `conv-${conversationId}`;
+    const free: string[] = [];
     try {
-      const existing = await this.queue.getJob(jobId);
-      if (existing) {
-        const state = await existing.getState();
-        if (state === 'delayed' || state === 'waiting') await existing.remove();
-        else if (state === 'active') {
-          // Ya responde: se agenda otra pasada para lo que llegue mientras tanto.
-          await this.queue.add(
-            'reply',
-            { conversationId },
-            { jobId: `${jobId}-${Date.now()}`, delay: DEBOUNCE_MS },
+      for (const jobId of [main, `${main}-next`]) {
+        const existing = await this.queue.getJob(jobId);
+        if (existing) {
+          if ((await existing.getState()) === 'active') continue;
+          // No se puede quitar si empezó justo ahora: cuenta como activa.
+          const removed = await existing.remove().then(
+            () => true,
+            () => false,
           );
-          return;
-        } else await existing.remove().catch(() => undefined);
+          if (!removed) continue;
+        }
+        free.push(jobId);
       }
       await this.queue.add(
         'reply',
         { conversationId },
-        { jobId, delay: DEBOUNCE_MS },
+        { jobId: free[0] ?? `${main}-${Date.now()}`, delay: DEBOUNCE_MS },
       );
     } catch (error) {
       this.logger.warn(
@@ -154,7 +171,10 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async process(job: Job<{ conversationId: string }>): Promise<void> {
+  private async process(
+    job: Job<{ conversationId: string }>,
+    token?: string,
+  ): Promise<void> {
     const { conversationId } = job.data;
     const lockKey = agentLockKey(conversationId);
     const got = await this.redis.set(
@@ -165,12 +185,9 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       'NX',
     );
     if (got !== 'OK') {
-      await this.queue?.add(
-        'reply',
-        { conversationId },
-        { jobId: `conv-${conversationId}-${Date.now()}`, delay: 5000 },
-      );
-      return;
+      // Sigue siendo la misma pasada: un mensaje nuevo también le reinicia la espera.
+      await job.moveToDelayed(Date.now() + BUSY_RETRY_MS, token);
+      throw new DelayedError();
     }
     try {
       const payload = await this.buildPayload(conversationId);
@@ -180,11 +197,63 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         payload,
         REPLY_TIMEOUT_MS,
       );
+      // Manda lo que quedó registrado, no lo que contesta n8n: si el último nodo termina sin datos, responde
+      // con error aunque el mensaje haya salido.
+      if (await this.botWroteAfter(conversationId, payload.readUpTo)) {
+        await this.saveTurn(conversationId, payload.readUpTo);
+        return;
+      }
       if (!result.ok)
         throw new Error(`BRE-31: ${result.error ?? result.status}`);
     } finally {
       await this.redis.del(lockKey).catch(() => undefined);
     }
+  }
+
+  /** ¿Salió algún mensaje del asistente en este turno? (después del último que leyó). */
+  private async botWroteAfter(
+    conversationId: string,
+    readUpTo: unknown,
+  ): Promise<boolean> {
+    if (typeof readUpTo !== 'string') return false;
+    const reply = await this.prisma.message.findFirst({
+      where: {
+        conversationId,
+        senderType: MessageSender.BOT,
+        createdAt: { gt: new Date(readUpTo) },
+      },
+      select: { id: true },
+    });
+    return !!reply;
+  }
+
+  private async saveTurn(
+    conversationId: string,
+    readUpTo: unknown,
+  ): Promise<void> {
+    if (typeof readUpTo !== 'string') return;
+    await this.redis
+      .set(
+        turnKey(conversationId),
+        JSON.stringify({ readUpTo, endedAt: new Date().toISOString() }),
+        'EX',
+        TURN_TTL_SECONDS,
+      )
+      .catch((error) =>
+        this.logger.warn(
+          `No se pudo guardar el turno del agente: ${error instanceof Error ? error.message : error}`,
+        ),
+      );
+  }
+
+  private async lastTurn(conversationId: string): Promise<AgentTurn | null> {
+    const raw = await this.redis.get(turnKey(conversationId)).catch(() => null);
+    if (!raw) return null;
+    const turn = JSON.parse(raw) as { readUpTo: string; endedAt: string };
+    return {
+      readUpTo: new Date(turn.readUpTo),
+      endedAt: new Date(turn.endedAt),
+    };
   }
 
   /** Arma lo que recibe el agente. null = ya no corresponde responder. */
@@ -242,8 +311,14 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
       history,
       silencedMessageIds(handoffs),
       previousClosing?.createdAt,
+      await this.lastTurn(conversationId),
     );
-    const shown = collapseBotPhotos(history).slice(-HISTORY_SIZE);
+    // Lo que falta responder va al final, aunque la última respuesta haya salido después de que lo escribiera.
+    const isPending = new Set<string>(pending.map((m) => m.id));
+    const shown = collapseBotPhotos([
+      ...history.filter((m) => !isPending.has(m.id)),
+      ...pending,
+    ]).slice(-HISTORY_SIZE);
     if (!pending.length) return null; // ya se respondió todo, o lo que queda le toca a un asesor
     // Después de saber que toca responder: si el asistente está pausado no se gasta IA en describirlas.
     await this.images.describe(pending);
@@ -294,6 +369,8 @@ export class AgentDispatchService implements OnModuleInit, OnModuleDestroy {
         pending.map((m) => m.id),
       ),
       now: new Date().toISOString(),
+      /** Hora (de la base) del último mensaje leído. La usa el backend al terminar el turno; BRE-31 la ignora. */
+      readUpTo: newestCreatedAt(history),
       channel: {
         line: conversation.lineCode,
         channel: conversation.channel,
