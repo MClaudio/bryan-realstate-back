@@ -54,10 +54,31 @@ export function spokenDay(date: Date, now: Date): string {
  * "el lunes 11 de enero a las 09:00 a. m.". Las semanas van de lunes a domingo.
  */
 export function spokenWhen(startsAt: Date, now: Date): string {
-  const l = local(startsAt);
+  return `${spokenDay(startsAt, now)} ${spokenHour(startsAt)}`;
+}
+
+/**
+ * Los horarios para ofrecer, un día por línea y con sus horas juntas (vienen en orden):
+ * "hoy a las 04:00 p. m." · "mañana a las 09:00 a. m. o a las 11:30 a. m.".
+ */
+export function spokenSchedule(starts: Date[], now: Date): string[] {
+  const days = new Map<string, string[]>();
+  for (const s of starts) {
+    const day = spokenDay(s, now);
+    days.set(day, [...(days.get(day) ?? []), spokenHour(s)]);
+  }
+  return [...days].map(([day, hours]) => {
+    const last = hours[hours.length - 1];
+    const before = hours.slice(0, -1).join(', ');
+    return `${day} ${before ? `${before} o ` : ''}${last}`;
+  });
+}
+
+/** "a las 09:00 a. m.", "a la 01:00 p. m." (hora de Ecuador). */
+function spokenHour(date: Date): string {
+  const l = local(date);
   const h = l.getUTCHours();
   const h12 = h % 12 || 12;
   const pad = (v: number) => String(v).padStart(2, '0');
-  const hour = `${h12 === 1 ? 'a la' : 'a las'} ${pad(h12)}:${pad(l.getUTCMinutes())} ${h < 12 ? 'a. m.' : 'p. m.'}`;
-  return `${spokenDay(startsAt, now)} ${hour}`;
+  return `${h12 === 1 ? 'a la' : 'a las'} ${pad(h12)}:${pad(l.getUTCMinutes())} ${h < 12 ? 'a. m.' : 'p. m.'}`;
 }

@@ -126,6 +126,11 @@ describe('AgentCalendarService.book: propiedad de la cita', () => {
     });
     expect(res.opciones).toHaveLength(3);
     for (const o of res.opciones) expect(o.texto).not.toMatch(/noviembre/);
+    // Lo que se le escribe al cliente: el día una sola vez, con sus horas juntas.
+    expect(res.horarios?.[0]).toMatch(
+      /^la próxima semana el día lunes a las 09:00 a\. m\. o a las \d\d:\d\d a\. m\.$/,
+    );
+    expect(res.horarios).toHaveLength(2);
   });
 
   it('propiedad vendida: no se agenda, ni como "por confirmar"', async () => {
