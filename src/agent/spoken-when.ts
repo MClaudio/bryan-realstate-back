@@ -32,6 +32,21 @@ const dayNumber = (l: Date) => Math.floor(l.getTime() / DAY_MS);
 /** Lunes = 0 … domingo = 6. */
 const weekday = (l: Date) => (l.getUTCDay() + 6) % 7;
 
+/** Solo el día, con las mismas reglas que spokenWhen: "hoy", "mañana", "este sábado"… */
+export function spokenDay(date: Date, now: Date): string {
+  const l = local(date);
+  const n = local(now);
+  const name = DAYS[l.getUTCDay()];
+  const diff = dayNumber(l) - dayNumber(n);
+  const daysLeftThisWeek = 6 - weekday(n);
+  if (diff === 0) return 'hoy';
+  if (diff === 1) return 'mañana';
+  if (diff > 1 && diff <= daysLeftThisWeek) return `este ${name}`;
+  if (diff > 1 && diff <= daysLeftThisWeek + 7)
+    return `la próxima semana el día ${name}`;
+  return `el ${name} ${l.getUTCDate()} de ${MONTHS[l.getUTCMonth()]}`;
+}
+
 /**
  * Día y hora de una visita como los diría una persona (hora de Ecuador):
  * "hoy a las 04:00 p. m." · "mañana a las 09:00 a. m." · "este sábado a las 09:00 a. m." ·
@@ -40,19 +55,9 @@ const weekday = (l: Date) => (l.getUTCDay() + 6) % 7;
  */
 export function spokenWhen(startsAt: Date, now: Date): string {
   const l = local(startsAt);
-  const n = local(now);
   const h = l.getUTCHours();
   const h12 = h % 12 || 12;
   const pad = (v: number) => String(v).padStart(2, '0');
   const hour = `${h12 === 1 ? 'a la' : 'a las'} ${pad(h12)}:${pad(l.getUTCMinutes())} ${h < 12 ? 'a. m.' : 'p. m.'}`;
-  const name = DAYS[l.getUTCDay()];
-
-  const diff = dayNumber(l) - dayNumber(n);
-  const daysLeftThisWeek = 6 - weekday(n);
-  if (diff === 0) return `hoy ${hour}`;
-  if (diff === 1) return `mañana ${hour}`;
-  if (diff > 1 && diff <= daysLeftThisWeek) return `este ${name} ${hour}`;
-  if (diff > 1 && diff <= daysLeftThisWeek + 7)
-    return `la próxima semana el día ${name} ${hour}`;
-  return `el ${name} ${l.getUTCDate()} de ${MONTHS[l.getUTCMonth()]} ${hour}`;
+  return `${spokenDay(startsAt, now)} ${hour}`;
 }

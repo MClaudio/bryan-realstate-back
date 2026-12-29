@@ -301,6 +301,40 @@ describe('trimForAudit', () => {
 });
 
 describe('ReplyAuditService: toda respuesta bloqueada pasa a un asesor', () => {
+  it('no corta las preguntas frecuentes: el auditor debe ver la misma lista que el agente', () => {
+    const faq = Array.from({ length: 45 }, (_, i) => ({ question: `p${i}` }));
+    expect(trimForAudit(faq)).toHaveLength(45);
+  });
+
+  it('las fotos que envió el asistente no cuentan como algo que dijo', async () => {
+    const { service, auditor } = make(
+      { verdict: 'PASS', issues: [], fixedReply: '', model: 'm', latencyMs: 1 },
+      {
+        messages: [
+          {
+            content: '[image]',
+            direction: MessageDirection.OUT,
+            senderType: MessageSender.BOT,
+          },
+          {
+            content: 'Aquí le envío las fotos.',
+            direction: MessageDirection.OUT,
+            senderType: MessageSender.BOT,
+          },
+        ],
+      },
+    );
+    await service.audit(claims, { reply: 'Con gusto.' });
+    expect(auditor.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fuentes: expect.objectContaining({
+          dicho_antes: ['Aquí le envío las fotos.'],
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
   it('BLOCK del auditor: usa el aviso que redactó la IA y su nota para el asesor', async () => {
     const { service, auditor } = make(
       verdict(

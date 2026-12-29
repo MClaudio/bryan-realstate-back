@@ -145,6 +145,22 @@ describe('EvolutionProcessor.registerOutbound (espejo de las respuestas del bot)
     expect(core.pauseConversation).not.toHaveBeenCalled();
   });
 
+  it('las fotos del bot se guardan como imagen y en Chatwoot queda solo el resumen', async () => {
+    const { processor, n8n, core } = build(true);
+    const photo = { ...base, text: '[image]', mediaType: 'image', senderType: 'BOT' as const };
+    await processor.registerOutbound({ ...photo, mirrorText: 'Le envió 3 fotos' });
+    expect(core.addMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '[image]', attachments: [{ type: 'image' }] }),
+    );
+    expect(n8n.call).toHaveBeenCalledWith(
+      'bre-36-espejo-evolution',
+      expect.objectContaining({ message: expect.objectContaining({ content: 'Le envió 3 fotos' }) }),
+    );
+    n8n.call.mockClear();
+    await processor.registerOutbound({ ...photo, mirrorText: null });
+    expect(n8n.call).not.toHaveBeenCalled();
+  });
+
   it('lo que responde un asesor desde Chatwoot no se vuelve a reflejar (ya nació ahí)', async () => {
     const { processor, n8n, core } = build(true);
     await processor.registerOutbound({ ...base, senderType: 'AGENT' });

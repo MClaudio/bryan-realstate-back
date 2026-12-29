@@ -64,4 +64,14 @@ export class MyWorkController {
   ) {
     return this.outcomes.resolve(id, dto.result, dto.note, req.user.userId);
   }
+
+  /** "Ya le llamé". */
+  @Post('leads/:id/called')
+  @RequirePermission('leads', 'access')
+  called(
+    @Req() req: AuthedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.outcomes.called(id, req.user.userId);
+  }
 }

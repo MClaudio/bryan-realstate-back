@@ -1,4 +1,5 @@
 import { MessageDirection, MessageSender } from '@prisma/client';
+import { isBotPhoto } from '../lead-capture/message-images';
 
 /**
  * Reemplaza en el historial el texto de una pregunta que quedó a cargo de un asesor. El texto no se le envía al
@@ -12,6 +13,7 @@ interface Msg {
   direction: MessageDirection;
   senderType: MessageSender;
   sentAt: Date;
+  content?: string | null;
 }
 
 /** Ids de los mensajes que un traspaso sin respuesta dejó a cargo de un asesor (eventos "traspaso"). */
@@ -31,6 +33,7 @@ export const silencedMessageIds = (
  * Qué mensajes del cliente debe responder el asistente y cuáles esperan a un asesor.
  * - Por responder: los posteriores al último mensaje enviado, sin los que ya se dejaron pendientes. El asistente
  *   sigue activo después de avisar; si se le volvieran a presentar, callaría también ante las preguntas nuevas.
+ *   Las fotos no cuentan como respuesta: tardan en salir y el cliente puede escribir mientras tanto.
  * - Esperan a un asesor: los pendientes, hasta que un asesor escriba después.
  * - Lo que escribió antes de `since` (cuando se cerró su lead anterior) ya no se responde: era de otra atención.
  * `history` va del más antiguo al más reciente.
@@ -41,7 +44,9 @@ export const splitPending = <T extends Msg>(
   since?: Date | null,
 ): { pending: T[]; waitingAdvisor: Set<string> } => {
   const last = (test: (m: T) => boolean) => [...history].reverse().find(test);
-  const lastOut = last((m) => m.direction === MessageDirection.OUT);
+  const lastOut = last(
+    (m) => m.direction === MessageDirection.OUT && !isBotPhoto(m),
+  );
   const lastAdvisor = last((m) => m.senderType === MessageSender.AGENT);
   return {
     pending: history.filter(

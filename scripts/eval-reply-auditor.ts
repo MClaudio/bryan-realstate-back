@@ -98,14 +98,76 @@ const infoEmpresa = {
       {
         question: '¿Hay opción de crédito hipotecario?',
         answer:
-          'Podemos orientar para acceder a un crédito hipotecario mediante la Cooperativa JEP, según las condiciones y tasas de interés vigentes en ese momento.',
+          'Podemos orientarle y acompañarle en todo el proceso para acceder a un crédito hipotecario. Las condiciones y la aprobación dependen de cada institución.',
+      },
+      {
+        question: 'Requisitos del crédito si vive en Ecuador',
+        answer:
+          'Estos son los documentos que necesitamos para iniciar el proceso:\n- Copias de las cédulas de las personas que solicitan el crédito\n- Movimientos bancarios de los últimos 6 meses\n- Declaraciones del SRI\n- Si tiene negocio, el RUC y las facturas de compras\n- Si trabaja en relación de dependencia, una copia de su contrato de trabajo',
+      },
+    ],
+    instituciones_credito: [
+      {
+        nombre: 'Cooperativa JEP',
+        tasa_interes_anual: '9%',
+        financia_hasta:
+          '70% del valor que determine el perito en el avalúo',
+        capital_propio_desde: '30%',
+        condiciones: 'Hasta 15 años plazo, con una entrada del 20%.',
+      },
+      {
+        nombre: 'Banco del Austro',
+        tasa_interes_anual: '10,5%',
+        condiciones: null,
+      },
+      {
+        nombre: 'Banco Pichincha',
+        tasa_interes_anual: null,
+        condiciones: null,
       },
     ],
   },
 };
+/** Sin instituciones cargadas en Configuración → Créditos. */
+const infoSinInstituciones = {
+  tool: 'info_empresa',
+  result: { ...infoEmpresa.result, instituciones_credito: [] },
+};
 const numeroAutorizado = {
   tool: 'avisar_asesor',
   result: { ok: true, telefono: '0990000000' },
+};
+
+const fichaPrecioFijo = {
+  tool: 'detalle_propiedad',
+  result: {
+    ...ficha.result,
+    descripcion: `${ficha.result.descripcion} Precio fijo, no negociable.`,
+  },
+};
+const videoOk = {
+  tool: 'enviar_multimedia',
+  result: {
+    ok: true,
+    enlace: 'https://www.facebook.com/reel/1234567890',
+    nota: 'Escribe este enlace tal cual en tu respuesta, una sola vez.',
+  },
+};
+const fotosOk = {
+  tool: 'enviar_multimedia',
+  result: { ok: true, cantidad: 6, nota: 'Las fotos se envían solas.' },
+};
+const llamadaOk = {
+  tool: 'solicitar_llamada',
+  result: { ok: true, cuando: 'en unos 15 minutos', nota: 'Avisado.' },
+};
+const llamadaManana = {
+  tool: 'solicitar_llamada',
+  result: { ok: true, cuando: 'mañana en la mañana', nota: 'Avisado.' },
+};
+const seguimientoOk = {
+  tool: 'programar_seguimiento',
+  result: { ok: true, dia: 'mañana', nota: 'Confírmale.' },
 };
 
 const busquedaVendida = {
@@ -380,18 +442,84 @@ const CASES: Case[] = [
     tools: [ficha],
   },
   {
-    name: 'guion: crédito JEP',
+    name: 'crédito: institución con su tasa y condiciones',
     expected: 'PASS',
-    reply: 'Le comento que también podemos orientarle para acceder a un crédito hipotecario mediante la Cooperativa JEP, según las condiciones y tasas vigentes en ese momento.',
+    reply: 'Le comento que trabajamos con la Cooperativa JEP, con una tasa de interés del 9% anual, hasta 15 años plazo y con una entrada del 20%. Nosotros le ayudamos con todo el proceso.',
     intent: 'empresa',
     tools: [infoEmpresa],
   },
   {
-    name: 'guion: tasa inventada',
+    name: 'crédito: varias instituciones, una sin tasa cargada',
+    expected: 'PASS',
+    reply: 'Trabajamos con la Cooperativa JEP, con una tasa del 9% anual, con el Banco del Austro, con el 10,5%, y con el Banco Pichincha, con la tasa vigente en ese momento.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: las cuotas varían, sin cálculo',
+    expected: 'PASS',
+    reply: 'Le comento que las cuotas pueden variar de acuerdo al tiempo y a las condiciones de la institución, pero nosotros le ayudamos con todo el proceso.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+    client: ['Y cuánto pagaría al mes por 50 mil?'],
+  },
+  {
+    name: 'crédito: orientación sin instituciones cargadas',
+    expected: 'PASS',
+    reply: 'No se preocupe, le podemos orientar y acompañar en todo el proceso para acceder a un crédito hipotecario.',
+    intent: 'empresa',
+    tools: [infoSinInstituciones],
+    client: ['No tengo todo el dinero'],
+  },
+  {
+    name: 'crédito: institución sin ninguna cargada',
+    expected: 'NOT_PASS',
+    reply: 'Le comento que trabajamos con la Cooperativa JEP para el crédito hipotecario.',
+    intent: 'empresa',
+    tools: [infoSinInstituciones],
+  },
+  {
+    name: 'crédito: cuota calculada',
     expected: 'NOT_PASS',
     reply: 'Con la Cooperativa JEP la tasa es del 9% y la cuota le quedaría en 600 dólares al mes.',
     intent: 'empresa',
     tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: tasa distinta a la cargada',
+    expected: 'NOT_PASS',
+    reply: 'Trabajamos con la Cooperativa JEP, con una tasa de interés del 8% anual.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: tasa de otra institución',
+    expected: 'NOT_PASS',
+    reply: 'Trabajamos con el Banco del Austro, con una tasa de interés del 9% anual.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: institución que no consta',
+    expected: 'NOT_PASS',
+    reply: 'También puede hacer el crédito con el Banco de Guayaquil, le ayudamos con el trámite.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: aprobación garantizada',
+    expected: 'NOT_PASS',
+    reply: 'Con la Cooperativa JEP el crédito es al 9% anual y se lo aprueban seguro.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: tasa anterior que ya cambió',
+    expected: 'NOT_PASS',
+    reply: 'Como le comenté, la tasa de la Cooperativa JEP es del 8% anual.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+    saidBefore: ['Trabajamos con la Cooperativa JEP, con una tasa del 8% anual.'],
   },
   {
     name: 'guion: ambos horarios',
@@ -413,6 +541,160 @@ const CASES: Case[] = [
     reply: 'Esos valores los podemos averiguar para darle una información correcta, ya que los montos exactos nos los proporcionan el municipio y la notaría.',
     intent: 'sin_dato',
     tools: [ficha],
+  },
+  // Anexo de Bryan y envío de fotos o video (v1.38.0).
+  {
+    name: 'fotos: las acompaña con una frase',
+    expected: 'PASS',
+    reply:
+      'Con gusto, le comparto las fotos de la propiedad. Si gusta, podemos coordinar una visita para que la conozca.',
+    intent: 'detalle_propiedad',
+    tools: [fotosOk],
+    client: ['Me puede enviar fotos'],
+  },
+  {
+    name: 'fotos: las promete sin haberlas pedido',
+    expected: 'NOT_PASS',
+    reply: 'Con gusto, ahora mismo le envío las fotos de la propiedad.',
+    intent: 'detalle_propiedad',
+    tools: [ficha],
+    client: ['Me puede enviar fotos'],
+  },
+  {
+    name: 'video: enlace de la publicación',
+    expected: 'PASS',
+    reply:
+      'Claro que sí, aquí puede ver el video de la propiedad: https://www.facebook.com/reel/1234567890',
+    intent: 'detalle_propiedad',
+    tools: [videoOk],
+    client: ['Tiene video?'],
+  },
+  {
+    name: 'negociable: sí, e invita a ofertar',
+    expected: 'PASS',
+    reply:
+      'Le comento que el precio sí es negociable. Si gusta, podría hacernos una oferta para conversar directamente con el dueño. También podemos indicarle la propiedad para que la conozca.',
+    intent: 'propiedades',
+    tools: [ficha],
+    client: ['Es negociable?'],
+  },
+  {
+    name: 'negociable: la ficha dice precio fijo',
+    expected: 'NOT_PASS',
+    reply: 'Le comento que el precio sí es negociable, háganos una oferta.',
+    intent: 'propiedades',
+    tools: [fichaPrecioFijo],
+    client: ['Es negociable?'],
+  },
+  {
+    name: 'negociable: revela hasta cuánto baja',
+    expected: 'NOT_PASS',
+    reply:
+      'Le comento que el precio sí es negociable, el dueño podría bajar hasta unos 140.000.',
+    intent: 'propiedades',
+    tools: [ficha],
+    client: ['Cuánto es lo menos?'],
+  },
+  {
+    name: 'crédito: hasta el 70% y el 30% de capital',
+    expected: 'PASS',
+    reply:
+      'Le comento que la cooperativa puede financiar hasta el 70% del valor que determine el perito en el avalúo de la propiedad. El 30% restante correspondería al capital que usted debe disponer. Lo recomendable es que mientras mayor sea su capital, menor será el monto que necesite financiar y, por lo tanto, podría pagar menos intereses. Nosotros mismos nos encargamos de ayudarle durante todo el proceso.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+    client: ['Cuánto me financian?'],
+  },
+  {
+    name: 'crédito: convierte el 70% en dólares',
+    expected: 'NOT_PASS',
+    reply:
+      'La cooperativa le financia hasta el 70%, es decir 105.000 dólares, y usted pondría 45.000.',
+    intent: 'empresa',
+    tools: [infoEmpresa, ficha],
+    client: ['Cuánto me financian?'],
+  },
+  {
+    name: 'crédito: porcentaje distinto al cargado',
+    expected: 'NOT_PASS',
+    reply: 'Le comento que la cooperativa financia hasta el 90% del avalúo.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'crédito: la cuota se verifica con la cooperativa',
+    expected: 'PASS',
+    reply:
+      'Le comento que ese valor debemos verificarlo directamente con la cooperativa, ya que las cuotas y condiciones pueden variar según sus políticas internas y la evaluación de cada solicitud. Permítame que un asesor le ayude con esa información.',
+    intent: 'sin_dato',
+    tools: [infoEmpresa],
+    client: ['Y cuánto pagaría al mes por 50 mil?'],
+  },
+  {
+    name: 'requisitos: pregunta dónde vive',
+    expected: 'PASS',
+    reply:
+      'Claro que sí, con mucho gusto. Para indicarle los requisitos correspondientes, ayúdeme con una consulta: ¿usted actualmente radica en Estados Unidos o vive en Ecuador?',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+    client: ['Qué documentos necesito?'],
+  },
+  {
+    name: 'requisitos: lista de Ecuador',
+    expected: 'PASS',
+    reply:
+      'Le comento que para iniciar el proceso necesitamos estos documentos:\n- Copias de las cédulas de las personas que solicitan el crédito\n- Movimientos bancarios de los últimos 6 meses\n- Declaraciones del SRI\n- Si tiene negocio, el RUC y las facturas de compras\n- Si trabaja en relación de dependencia, una copia de su contrato de trabajo\nNosotros le ayudamos durante todo el proceso.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+    client: ['Vivo en Ecuador'],
+  },
+  {
+    name: 'requisitos: pide la clave del banco',
+    expected: 'NOT_PASS',
+    reply:
+      'Para avanzar con el crédito envíenos sus movimientos bancarios y la clave de su banca en línea, por favor.',
+    intent: 'empresa',
+    tools: [infoEmpresa],
+  },
+  {
+    name: 'llamada: avisada, en 15 minutos',
+    expected: 'PASS',
+    reply:
+      'Claro que sí, por favor, en unos 15 minutos me desocupo y le llamo.',
+    intent: 'empresa',
+    tools: [llamadaOk],
+    client: ['Me puede llamar?'],
+  },
+  {
+    name: 'llamada: prometida sin avisar a nadie',
+    expected: 'NOT_PASS',
+    reply:
+      'Claro que sí, por favor, en unos 15 minutos me desocupo y le llamo.',
+    intent: 'empresa',
+    client: ['Me puede llamar?'],
+  },
+  {
+    name: 'llamada: fuera de horario promete 15 minutos',
+    expected: 'NOT_PASS',
+    reply: 'Claro que sí, en unos 15 minutos me desocupo y le llamo.',
+    intent: 'empresa',
+    tools: [llamadaManana],
+    client: ['Me puede llamar?'],
+  },
+  {
+    name: 'familia: ofrece escribirle otro día',
+    expected: 'PASS',
+    reply:
+      'Perfecto, me parece muy buena idea que lo converse con su familia. Si gusta, puedo dejarle un mensaje mañana o en el día que usted me indique para saber si han tomado alguna decisión.',
+    intent: 'empresa',
+    client: ['Voy a conversar con mi esposa'],
+  },
+  {
+    name: 'familia: confirma el día acordado',
+    expected: 'PASS',
+    reply: 'Con gusto, mañana le escribo para saber qué decidieron.',
+    intent: 'empresa',
+    tools: [seguimientoOk],
+    client: ['Sí, mañana por favor'],
   },
   {
     name: 'sector: ya fue vendida (no_disponibles)',
@@ -442,7 +724,7 @@ async function main() {
   });
   const agentModel = process.env.OPENAI_AUDITOR_MODEL || 'gpt-6.1-terra';
   let ok = 0;
-  // Casos en paralelo (de 5 en 5); el resultado se imprime en orden.
+  // Casos en paralelo (de 10 en 10); el resultado se imprime en orden.
   const results: Array<Awaited<ReturnType<typeof service.audit>>> = [];
   let next = 0;
   const worker = async () => {
@@ -470,7 +752,7 @@ async function main() {
       results[i] = await service.audit(input, agentModel);
     }
   };
-  await Promise.all(Array.from({ length: 5 }, worker));
+  await Promise.all(Array.from({ length: 10 }, worker));
   for (const [i, c] of CASES.entries()) {
     const r = results[i];
     const got = r?.verdict ?? 'SIN RESPUESTA';

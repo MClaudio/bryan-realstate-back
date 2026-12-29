@@ -54,7 +54,14 @@ export type PauseReason =
   | 'asesor_chatwoot'
   | 'asesor_whatsapp'
   | 'etiqueta_humano'
-  | 'quiere_vender';
+  | 'quiere_vender'
+  | 'oferta_concreta';
+
+/** Traspasos que dejan al asistente en espera en todo el lead: los sigue solo una persona. */
+export type HoldReason = Extract<
+  PauseReason,
+  'quiere_vender' | 'oferta_concreta'
+>;
 
 /** Tras cerrar un lead, lo que el equipo escriba en este plazo es la despedida: no abre otro lead. */
 const FAREWELL_MS = 24 * 3600_000;

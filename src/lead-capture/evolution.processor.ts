@@ -277,6 +277,9 @@ export class EvolutionProcessor implements OnModuleInit {
     messageId: string;
     phone: string;
     text?: string;
+    mediaType?: string;
+    /** Texto para el espejo de Chatwoot en lugar de `text`; null = no reflejar. */
+    mirrorText?: string | null;
     senderType: 'BOT' | 'AGENT';
     sentAt?: string;
   }): Promise<{ registered: boolean }> {
@@ -296,6 +299,7 @@ export class EvolutionProcessor implements OnModuleInit {
       direction: MessageDirection.OUT,
       senderType: input.senderType === 'BOT' ? MessageSender.BOT : MessageSender.AGENT,
       content: input.text ?? null,
+      attachments: input.mediaType ? [{ type: input.mediaType }] : undefined,
       sentAt: input.sentAt ? new Date(input.sentAt) : new Date(),
     });
     // Estos envíos no pasan por handle() (su eco se descarta): sin esto, el lead seguiría "sin atender".
@@ -309,9 +313,9 @@ export class EvolutionProcessor implements OnModuleInit {
     if (input.senderType === 'AGENT') {
       await this.core.pauseConversation(conversation.id, conversation.leadId, 'asesor_chatwoot');
     }
-    if (created && input.senderType === 'BOT') {
+    if (created && input.senderType === 'BOT' && input.mirrorText !== null) {
       await this.mirrorToChatwoot(line, conversation.id, null, phone, message.id, {
-        content: input.text ?? null,
+        content: input.mirrorText ?? input.text ?? null,
         fromMe: true,
         externalId: message.externalId,
         sentAt: message.sentAt,

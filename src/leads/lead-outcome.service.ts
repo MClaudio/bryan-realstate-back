@@ -9,6 +9,7 @@ import { LeadStage, UserType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfilesService } from '../profiles/profiles.service';
 import { CaptureCoreService } from '../lead-capture/capture-core.service';
+import { CALL_DONE_EVENT } from '../lead-capture/call-events';
 import { LeadsService } from './leads.service';
 import { ADVISOR_CHECK_EVENT } from './my-work.rules';
 
@@ -77,6 +78,18 @@ export class LeadOutcomeService {
     } else {
       await this.setStage(leadId, STAGE_FOR[result], note, userId);
     }
+    return { ok: true };
+  }
+
+  /** "Ya le llamé": cierra la llamada que se le prometió al cliente. */
+  async called(leadId: string, userId: string) {
+    const lead = await this.prisma.lead.findUnique({
+      where: { id: leadId },
+      select: { assignedUserId: true },
+    });
+    if (!lead) throw new NotFoundException('Lead no encontrado');
+    await this.assertCanResolve(userId, [lead.assignedUserId]);
+    await this.core.addEvent(leadId, CALL_DONE_EVENT, {}, `usuario:${userId}`);
     return { ok: true };
   }
 
